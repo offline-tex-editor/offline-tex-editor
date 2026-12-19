@@ -38,7 +38,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path, PurePosixPath
 from urllib.parse import parse_qs, quote, urlparse, urlsplit
 
-from . import __version__, ai, comments, gitapi, github, latexlog, launcher, project, webdav
+from . import __version__, ai, comments, gitapi, github, grammar, latexlog, launcher, project, webdav
 
 HERE = Path(__file__).resolve().parent
 STATIC = {'static': HERE / 'static', 'vendor': HERE / 'vendor'}
@@ -61,6 +61,7 @@ MAIN = 'main.tex'
 JOB = 'main'
 ENGINE = 'auto'
 SHELL_ESCAPE = False
+SHELL_ESCAPE_FORCED = False   # --shell-escape: on for every project, so the switch cannot turn it off
 TIMEOUT = 600
 ALLOWED_HOSTS = {'localhost', '127.0.0.1', '::1'}
 ANY_HOST = False
@@ -106,7 +107,7 @@ reset_compile_state()
 def configure(root, main=None, jobname=None, host='127.0.0.1', engine='auto', shell_escape=False, timeout=600,
               ai_enabled=True, ai_config=None):
     """Set the project and options. Called by main() and by the tests. Raises ValueError for a bad --root/--main."""
-    global ROOT, MAIN, JOB, ENGINE, SHELL_ESCAPE, TIMEOUT, ALLOWED_HOSTS, ANY_HOST, ai_manager
+    global ROOT, MAIN, JOB, ENGINE, SHELL_ESCAPE, SHELL_ESCAPE_FORCED, TIMEOUT, ALLOWED_HOSTS, ANY_HOST, ai_manager
     new_root = Path(root).expanduser().resolve()
     if not new_root.is_dir():
         raise ValueError(f'{root} is not a directory')
@@ -115,7 +116,8 @@ def configure(root, main=None, jobname=None, host='127.0.0.1', engine='auto', sh
     ai_manager.cancel()
     ai_manager = ai.Manager(ai_enabled, ai_config)
     ROOT, MAIN, JOB = new_root, new_main, new_job
-    ENGINE, SHELL_ESCAPE, TIMEOUT = engine, shell_escape, timeout
+    ENGINE, SHELL_ESCAPE_FORCED, TIMEOUT = engine, shell_escape, timeout
+    SHELL_ESCAPE = shell_escape or launcher.shell_escape_allowed(new_root)
     ALLOWED_HOSTS = {'localhost', '127.0.0.1', '::1', host.lower().strip('[]')}
     ANY_HOST = host in WILDCARD_HOSTS
     settings.update(draft=False, only=None)
@@ -362,7 +364,8 @@ def settings_view():
     engine, source = effective_engine()
     entries, includes = project.outline(ROOT, MAIN)
     return {'main': MAIN, 'job': JOB, 'draft': settings['draft'], 'only': settings['only'], 'engine': engine,
-            'engine_source': source, 'shell_escape': SHELL_ESCAPE, 'timeout': TIMEOUT,
+            'engine_source': source, 'shell_escape': SHELL_ESCAPE, 'shell_escape_forced': SHELL_ESCAPE_FORCED,
+            'grammar': grammar.status(), 'timeout': TIMEOUT,
             'roots': project.find_roots(ROOT, list_files()), 'includes': includes,
             'tools': {t: shutil.which(t) is not None for t in ('latexmk', 'synctex', 'texcount', 'git', 'biber', 'latexdiff')}}
 
@@ -387,7 +390,40 @@ def update_settings(b):
         if only is not None and only not in project.outline(ROOT, MAIN)[1]:
             raise UserError(f'{only} is not \\include\'d by {MAIN}')
         settings['only'] = only
+    if 'shell_escape' in b:
+        set_shell_escape(b)
+    if 'grammar' in b:
+        set_grammar(bool(b['grammar']))
     return settings_view()
+
+
+def set_shell_escape(b):
+    """Allow or forbid shell escape for this project; remembered in the user data folder, never in the project."""
+    global SHELL_ESCAPE
+    on = b['shell_escape'] is True
+    if SHELL_ESCAPE_FORCED and not on:
+        raise UserError('Shell escape was turned on for every project with --shell-escape when the editor was started')
+    with project_lock:
+        same_project(b)   # a tab left open on a trusted project must not allow it for the one opened since
+        try:
+            launcher.allow_shell_escape(ROOT, on)
+        except OSError as e:
+            raise UserError(f'could not save the setting: {e.strerror or e}')
+        SHELL_ESCAPE = on or SHELL_ESCAPE_FORCED
+
+
+def set_grammar(on):
+    if on and not grammar.available():
+        raise UserError('The grammar checker is not installed: see "Grammar checker" in the README')
+    try:
+        grammar.turn_on() if on else grammar.turn_off()
+    except ValueError as e:
+        raise UserError(str(e))
+    try:
+        launcher.save_preferences(grammar=on)
+    except OSError as e:
+        raise UserError(f'Grammar checking is {"on" if on else "off"} until you quit, but the setting could not be '
+                        f'saved: {e.strerror or e}')
 
 
 # ---------- changes between compiles ----------
@@ -573,7 +609,7 @@ def changes_pdf(rev):
     if not markup_lock.acquire(blocking=False):
         raise Conflict({'error': 'a PDF of the changes is already being made'})
     try:
-        out = markup_dir()
+        root, out = ROOT, markup_dir()
         shutil.rmtree(out, ignore_errors=True)
         old_sources(rev, out / 'old')
         if not (out / 'old' / MAIN).is_file():
@@ -585,15 +621,19 @@ def changes_pdf(rev):
             raise UserError('latexdiff failed: ' + (why[-1] if why else f'exit code {diff.returncode}')[:300])
         job = f'{JOB}-changes'
         (out / f'{job}.tex').write_bytes(diff.stdout)
-        # TeX runs in the main file's folder, as for the document itself, so figures and .bib files are found.
-        rel = Path(os.path.relpath(out, main_dir())).as_posix()
-        engine, _ = effective_engine()
-        cmd = ['latexmk', *([{'pdflatex': '-pdf', 'xelatex': '-xelatex', 'lualatex': '-lualatex'}[engine]] if engine else []),
-               '-f', '-interaction=nonstopmode', '-file-line-error', f'-outdir={rel}', f'-jobname={job}',
-               *(['-shell-escape'] if SHELL_ESCAPE else []), f'{rel}/{job}.tex']
         group = {'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == 'nt' else {'start_new_session': True}
-        proc = subprocess.Popen(cmd, cwd=main_dir(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=TEX_ENV,
-                                **group)
+        with project_lock:
+            if ROOT != root:   # opened meanwhile, with its own main file, engine and shell escape
+                raise Conflict({'error': 'another project was opened before the PDF of the changes was made'})
+            # TeX runs in the main file's folder, as for the document itself, so figures and .bib files are found.
+            rel = Path(os.path.relpath(out, main_dir())).as_posix()
+            engine, _ = effective_engine()
+            cmd = ['latexmk', *([{'pdflatex': '-pdf', 'xelatex': '-xelatex', 'lualatex': '-lualatex'}[engine]] if engine
+                                else []),
+                   '-f', '-interaction=nonstopmode', '-file-line-error', f'-outdir={rel}', f'-jobname={job}',
+                   *(['-shell-escape'] if SHELL_ESCAPE else []), f'{rel}/{job}.tex']
+            proc = subprocess.Popen(cmd, cwd=main_dir(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                    env=TEX_ENV, **group)
         try:
             proc.wait(TIMEOUT)
         except subprocess.TimeoutExpired:
@@ -1035,6 +1075,8 @@ def unique_project_dir(name):
     candidate, n = base / stem, 2
     while candidate.exists():
         candidate, n = base / f'{stem}-{n}', n + 1
+    if launcher.shell_escape_allowed(candidate):   # for a project deleted since: this one was never allowed it
+        launcher.allow_shell_escape(candidate, False)
     return candidate
 
 
@@ -1101,14 +1143,17 @@ def remember_project(root):
 
 def activate_project(root):
     """Switch the running server to a project and begin its first compile."""
-    if compile_lock.locked():
+    # Held until the switch is done: a compile that started halfway could run the new project with the shell escape
+    # that only the old one was allowed.
+    if not compile_lock.acquire(blocking=False):
         raise Conflict({'error': 'wait for the current compile to finish before opening another project'})
-    with project_lock:
-        if compile_lock.locked():
-            raise Conflict({'error': 'wait for the current compile to finish before opening another project'})
-        configure(root, **PROJECT_OPTIONS)
-        remember_project(ROOT)
-        result = active_project()
+    try:
+        with project_lock:
+            configure(root, **PROJECT_OPTIONS)
+            remember_project(ROOT)
+            result = active_project()
+    finally:
+        compile_lock.release()
     if not NO_INITIAL_COMPILE:
         threading.Thread(target=run_compile, daemon=True).start()
     return result
@@ -1317,6 +1362,7 @@ PROJECT_POST_ROUTES = {
 
 GET_ROUTES = {
     '/api/project/status': lambda q: active_project(),
+    '/api/app/setup': lambda q: launcher.tex_status(),
     '/api/project/recent': lambda q: {'projects': recent_projects()},
     '/api/ai/providers': lambda q: ai_manager.providers(),
     '/api/ai/status': lambda q: ai_manager.status(q['id']),
@@ -1690,11 +1736,23 @@ def main(argv=None):
             raise SystemExit(f'--new: {e}')
     if a.webdav and a.root is None:
         ap.error('--webdav needs --root')
-    if a.grammar:
-        from .grammar import integration
-        with integration():
-            return run_editor(a)
-    return run_editor(a)
+    if a.grammar or launcher.load_preferences().get('grammar') is True:
+        if grammar.available():
+            try:
+                grammar.turn_on(forced=a.grammar)
+            except Exception as e:
+                if a.grammar:
+                    raise
+                # Only remembered: started from a shortcut, the editor would not open and nobody would see why.
+                print(f'warning: grammar checking is off, since the grammar checker did not start: {e!r}', flush=True)
+        elif a.grammar:
+            raise SystemExit(grammar.MISSING)
+        else:
+            print('warning: grammar checking is on in the settings, but the grammar checker is not installed', flush=True)
+    try:
+        return run_editor(a)
+    finally:
+        grammar.stop()
 
 
 def run_editor(a):
@@ -1718,6 +1776,7 @@ def run_editor(a):
             remember_project(ROOT)
         except ValueError as e:
             raise SystemExit(str(e))
+    launcher.add_tex_to_path()   # a shortcut's PATH often lacks the TeX distribution
     missing = [t for t in ('latexmk', 'synctex') if shutil.which(t) is None]
     if missing:
         print(f'warning: {" and ".join(missing)} not found on PATH; install a TeX distribution such as TeX Live',
@@ -1726,7 +1785,8 @@ def run_editor(a):
         print('warning: listening on all interfaces with no authentication; anyone who can reach this port can '
               'edit files, push with your git credentials and sync with your WebDAV password', flush=True)
     if SHELL_ESCAPE:
-        print('warning: --shell-escape lets this project run programs on your computer when it compiles', flush=True)
+        who = '--shell-escape lets this project' if a.shell_escape else 'this project is allowed (in the settings) to'
+        print(f'warning: {who} run programs on your computer when it compiles', flush=True)
     # An editor on a port it picked itself is the one that a click on the shortcut opens (launcher.running_editor).
     own_port = a.port is None
     with launcher.start_lock() if own_port else contextlib.nullcontext():

@@ -5,10 +5,19 @@
   started with pythonw so no console window stays open; on macOS, an app in ~/Applications.
 - running_editor: the address of this user's editor if it is already running, so that a second click on the shortcut
   opens it instead of starting another one. start_lock makes two clicks at once start one editor.
+- add_tex_to_path: programs started from a shortcut, or before the computer was restarted after installing TeX,
+  often have a PATH without the TeX distribution. When latexmk or the TeX engines are not on the PATH, the usual
+  places of TeX Live, MiKTeX and MacTeX are added (on Windows, also the PATH that installers saved in the registry
+  since).
+- tex_status: what is missing to compile, for the setup card.
 - log_to_file: a shortcut has no terminal to show what the editor prints (under pythonw, sys.stdout and sys.stderr
   are even None), so it goes to editor.log in the user data folder.
+- preferences: settings made in the browser that would otherwise need a command-line option (grammar checking,
+  shell escape per project). They are kept in the user data folder, never in a project, so that a shared project
+  cannot turn shell escape on by itself.
 """
 import contextlib
+import glob
 import http.client
 import json
 import os
@@ -18,6 +27,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -29,6 +39,8 @@ APP = 'Offline TeX Editor'
 ID = 'offline-tex-editor'
 ICONS = Path(__file__).resolve().parent / 'static'
 ARGS = ['-m', 'offline_tex_editor', '--open', '--reuse', '--log']
+ENGINES = ('pdflatex', 'xelatex', 'lualatex')
+preferences_lock = threading.RLock()
 
 
 def system(platform=None):
@@ -301,6 +313,94 @@ def start_lock(home=None, wait=30):
                 _lock(f, False)
 
 
+# ---------- finding TeX ----------
+
+def exe(name, platform=None):
+    return name + '.exe' if system(platform) == 'windows' else name
+
+
+def tex_folders(platform=None, env=None, home=None):
+    """Where TeX distributions put their programs, newest TeX Live first."""
+    env, home = os.environ if env is None else env, Path.home() if home is None else home
+    newest = lambda pattern: sorted(glob.glob(pattern), reverse=True)
+    kind = system(platform)
+    if kind == 'windows':
+        local = env.get('LOCALAPPDATA') or str(home / 'AppData' / 'Local')
+        programs = [env.get('ProgramFiles') or r'C:\Program Files', env.get('ProgramFiles(x86)') or '']
+        return [*newest(r'C:\texlive\*\bin\windows'), *newest(r'C:\texlive\*\bin\win*'),
+                os.path.join(local, 'Programs', 'MiKTeX', 'miktex', 'bin', 'x64'),
+                *[os.path.join(p, 'MiKTeX', 'miktex', 'bin', 'x64') for p in programs if p],
+                r'C:\Strawberry\perl\bin']
+    if kind == 'macos':
+        return ['/Library/TeX/texbin', '/opt/homebrew/bin', '/usr/local/bin', *newest('/usr/local/texlive/*/bin/*'),
+                *newest(str(home / 'Library' / 'TinyTeX' / 'bin' / '*'))]
+    return [*newest('/usr/local/texlive/*/bin/*'), *newest('/opt/texlive/*/bin/*'),
+            *newest(str(home / 'texlive' / '*' / 'bin' / '*')), *newest(str(home / '.TinyTeX' / 'bin' / '*'))]
+
+
+def registry_path():
+    """The PATH that Windows installers saved (for the computer, then the user), which a program started earlier does
+    not have yet."""
+    import winreg
+    out = []
+    for root, key in ((winreg.HKEY_LOCAL_MACHINE, r'SYSTEM\CurrentControlSet\Control\Session Manager\Environment'),
+                      (winreg.HKEY_CURRENT_USER, 'Environment')):
+        try:
+            with winreg.OpenKey(root, key) as k:
+                value = winreg.QueryValueEx(k, 'Path')[0]
+        except OSError:
+            continue
+        out += [os.path.expandvars(d) for d in value.split(';') if d.strip()]
+    return out
+
+
+def add_tex_to_path(platform=None, env=None, folders=None):
+    """When latexmk is not on the PATH, add a folder that has it; the same for the TeX engines (and, on Windows, for
+    Perl, which MiKTeX's latexmk needs). Changes env (os.environ by default); returns the folders added."""
+    env = os.environ if env is None else env
+    kind = system(platform)
+    if folders is None:
+        folders = tex_folders(platform, env)
+        if kind == 'windows':
+            try:
+                folders = registry_path() + folders
+            except (ImportError, OSError):
+                pass
+    sep = ';' if kind == 'windows' else ':'
+    added = []
+
+    def find(*names):
+        return any(shutil.which(name, path=env.get('PATH', '')) for name in names)
+
+    # latexmk can be there without TeX, as a package of its own. Any engine will do: some systems split them up too.
+    for tool in ('latexmk', 'pdflatex', 'perl') if kind == 'windows' else ('latexmk', 'pdflatex'):
+        if find(*(ENGINES if tool == 'pdflatex' else (tool,))):
+            continue
+        for folder in folders:
+            if folder and shutil.which(exe(tool, platform), path=folder):
+                env['PATH'] = folder + sep + env.get('PATH', '') if env.get('PATH') else folder
+                added.append(folder)
+                break
+    return added
+
+
+def tex_status(platform=None, env=None):
+    """{'system', 'ready', 'missing': [...]}: whether documents can be compiled, and which programs are missing (also
+    pdflatex beside another engine, and synctex, without which they still compile). Looks in the usual places first."""
+    env = os.environ if env is None else env
+    add_tex_to_path(platform, env)
+    path = env.get('PATH', '')
+    found = {t: shutil.which(t, path=path) for t in ('latexmk', *ENGINES, 'synctex', 'perl')}
+    missing = [t for t in ('latexmk', 'pdflatex', 'synctex') if not found[t]]
+    ready = bool(found['latexmk'] and any(found[t] for t in ENGINES))
+    kind = system(platform)
+    # MiKTeX's latexmk is a Perl script; TeX Live for Windows brings its own Perl.
+    if kind == 'windows' and found['latexmk'] and 'miktex' in found['latexmk'].lower() and not found['perl']:
+        missing.append('perl')
+        ready = False
+    return {'system': kind, 'ready': ready, 'missing': missing}
+
+
 # ---------- without a console ----------
 
 LOG_LIMIT = 1_000_000   # bytes; then the log starts again, and the previous one is kept as editor.log.1
@@ -324,3 +424,45 @@ def log_to_file(home=None, always=False):
     sys.stdout = f if always else sys.stdout or f
     sys.stderr = f if always else sys.stderr or f
     return log
+
+
+# ---------- preferences ----------
+
+def preferences_file():
+    return data_home() / 'preferences.json'
+
+
+def load_preferences():
+    try:
+        prefs = json.loads(preferences_file().read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}
+    return prefs if isinstance(prefs, dict) else {}
+
+
+def save_preferences(**changes):
+    """Merge changes into the preferences file. Raises OSError when it cannot be written."""
+    with preferences_lock:
+        prefs = {**load_preferences(), **changes}
+        path = preferences_file()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temp = path.with_name(f'.preferences-{os.getpid()}.tmp')
+        temp.write_text(json.dumps(prefs, indent=2) + '\n', encoding='utf-8')
+        temp.replace(path)
+        return prefs
+
+
+def shell_escape_projects():
+    roots = load_preferences().get('shell_escape_projects')
+    return [r for r in roots if isinstance(r, str)] if isinstance(roots, list) else []
+
+
+def shell_escape_allowed(root):
+    return str(Path(root).resolve()) in shell_escape_projects()
+
+
+def allow_shell_escape(root, on):
+    root = str(Path(root).resolve())
+    with preferences_lock:   # from reading the list to writing it, or a change made meanwhile would be lost
+        roots = [r for r in shell_escape_projects() if r != root]
+        save_preferences(shell_escape_projects=roots + [root] if on else roots)

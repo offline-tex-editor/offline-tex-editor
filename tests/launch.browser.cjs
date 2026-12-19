@@ -1,6 +1,7 @@
-// Optional Playwright test of Quit, on the start page and in the editor, with the editor open in several tabs: every
-// tab's unsaved files are saved first, a file that cannot be saved or a comment not sent yet keeps the editor running,
-// and every tab says when it has stopped. All edits use temporary folders.
+// Optional Playwright test of using the editor without a terminal: the card that helps install TeX, the settings
+// switches for shell escape and grammar checking, and Quit, on the start page and in the editor, with the editor open
+// in several tabs: every tab's unsaved files are saved first, a file that cannot be saved or a comment not sent yet
+// keeps the editor running, and every tab says when it has stopped. All edits use temporary folders.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -23,10 +24,10 @@ const within = (promise, ms, what) => Promise.race([promise, pause(ms).then(() =
   const errors = [], servers = [];
   let browser, context;
 
-  async function start(at, args) {
+  async function start(at, args, extra = {}) {
     const url = `http://127.0.0.1:${at}`;
     const server = spawn(python, ['-m', 'offline_tex_editor', '--port', String(at), '--no-initial-compile', '--no-ai', ...args],
-      { cwd: repo, env, stdio: ['ignore', 'pipe', 'pipe'] });
+      { cwd: repo, env: { ...env, ...extra }, stdio: ['ignore', 'pipe', 'pipe'] });
     let output = '';
     server.stdout.on('data', data => { output += data; }); server.stderr.on('data', data => { output += data; });
     const s = { url, server, output: () => output, running: true };
@@ -57,6 +58,12 @@ const within = (promise, ms, what) => Promise.race([promise, pause(ms).then(() =
     app.cm.focus(); app.cm.setCursor({ line: 0, ch: 0 }); app.cm.replaceSelection(line + '\n');
     return app.unsaved();
   }, [file, line]);
+  // Select the first place where a file says quote, and start a comment on it.
+  const comment = (page, quote) => page.evaluate(async quote => {
+    const { app } = await import('/static/util.js'), i = app.cm.getValue().indexOf(quote);
+    app.cm.setSelection(app.cm.posFromIndex(i), app.cm.posFromIndex(i + quote.length));
+    app.startComment();
+  }, quote);
   const readOnly = page => page.evaluate(async () => (await import('/static/util.js')).app.cm.getOption('readOnly'));
   const stopped = page => page.waitForFunction(() => document.body.classList.contains('stopped'), null, { timeout: 15000 });
   const status = page => page.locator('#status').innerText();
@@ -75,9 +82,30 @@ const within = (promise, ms, what) => Promise.race([promise, pause(ms).then(() =
       };
     });
 
-    // The start page alone: Quit stops the server, and the page says so.
-    const bare = await start(port, []);
+    // No TeX on this computer (an empty PATH, and a home with none in it): the start page explains how to get it.
+    const nothing = path.join(tmp, 'empty');
+    fs.mkdirSync(nothing);
+    const bare = await start(port, [], { PATH: nothing });
     let page = await open(bare.url);
+    const card = page.locator('#texSetup');
+    await card.waitFor({ state: 'visible' });
+    const text = await card.innerText();
+    assert.match(text, /Install TeX to compile your documents/);
+    assert.match(text, /missing: latexmk, pdflatex, synctex/);
+    assert.match(text, process.platform === 'darwin' ? /MacTeX/ : process.platform === 'win32' ? /MiKTeX/ : /sudo apt install/);
+    await card.locator('button', { hasText: 'Check again' }).click();
+    await page.waitForFunction(() => /Still not found/.test(document.querySelector('#texSetup').innerText));
+    if (process.platform === 'linux') {
+      // TeX installed meanwhile, in one of its usual places (not on the PATH): Check again finds it
+      const bin = path.join(home, '.TinyTeX', 'bin', 'x86_64-linux');
+      fs.mkdirSync(bin, { recursive: true });
+      for (const tool of ['latexmk', 'pdflatex', 'synctex']) fs.writeFileSync(path.join(bin, tool), '#!/bin/sh\n', { mode: 0o755 });
+      await card.locator('button', { hasText: 'Check again' }).click();
+      await page.waitForFunction(() => /TeX is installed/.test(document.querySelector('#texSetup').innerText));
+      fs.rmSync(path.join(home, '.TinyTeX'), { recursive: true });
+    }
+
+    // The start page alone: Quit stops the server, and the page says so.
     await page.locator('#quitBtn').click();
     await stopped(page);
     assert.match(await page.locator('body').innerText(), /Offline TeX Editor has stopped[\s\S]*You can close this tab/);
@@ -90,7 +118,57 @@ const within = (promise, ms, what) => Promise.race([promise, pause(ms).then(() =
     fs.cpSync(path.join(repo, 'example'), root, { recursive: true });
     const main = path.join(root, 'main.tex'), intro = path.join(root, 'sections', 'introduction.tex');
     const server = await start(port + 1, ['--root', root]);
-    const first = await editor(server.url), second = await editor(server.url), welcome = await open(server.url + '/welcome');
+    const first = await editor(server.url);
+    await pause(500);
+    assert.ok(await first.locator('#texSetup').isHidden(), 'no TeX card: TeX is installed');
+
+    // Shell escape for this project, after a warning; cancelling it leaves it off.
+    const prefs = () => JSON.parse(fs.readFileSync(path.join(env.XDG_DATA_HOME, 'offline-tex-editor', 'preferences.json'), 'utf8'));
+    await first.locator('#toolsBtn').click();
+    await first.locator('#shellNote').filter({ hasText: 'Only for projects you trust' }).waitFor();
+    first.once('dialog', dialog => dialog.dismiss());
+    await first.locator('#shellChk').check({ force: true }).catch(() => {});
+    await pause(300);
+    assert.equal(await first.locator('#shellChk').isChecked(), false);
+    first.once('dialog', dialog => { assert.match(dialog.message(), /run any program/); dialog.accept(); });
+    await first.locator('#shellChk').check();
+    await first.locator('#shellNote').filter({ hasText: 'This project can run programs' }).waitFor();
+    assert.deepEqual(prefs().shell_escape_projects, [fs.realpathSync(root)]);
+    await first.locator('#shellChk').uncheck();
+    await first.locator('#shellNote').filter({ hasText: 'Only for projects you trust' }).waitFor();
+    assert.deepEqual(prefs().shell_escape_projects, []);
+
+    // Grammar checking, when the checker is installed (or checked out next to the editor): on without a restart,
+    // and the Grammar panel after a reload; then off again.
+    const grammar = (await (await fetch(server.url + '/api/settings')).json()).grammar;
+    if (grammar.available) {
+      await first.locator('#grammarChk').check();
+      await first.locator('#grammarNote').filter({ hasText: 'Reload the page to show the Grammar panel' }).waitFor();
+      assert.equal(prefs().grammar, true);
+      // not while a comment is typed but not sent, which reloading would lose
+      await comment(first, 'documentclass');
+      await first.locator('#reviewText').fill('Half a thought');
+      await first.locator('#grammarNote button').click();
+      await first.locator('#status', { hasText: 'not reloaded: a comment on main.tex is not sent yet' }).waitFor();
+      assert.equal(await first.locator('#reviewText').inputValue(), 'Half a thought');
+      await first.locator('#reviewDraft button', { hasText: 'Cancel' }).click();
+      await first.locator('#toolsBtn').click();
+      await Promise.all([first.waitForNavigation(), first.locator('#grammarNote button').click()]);
+      await first.waitForFunction(async () => (await import('/static/util.js')).state.current === 'main.tex');
+      await first.locator('#grammarTab').waitFor();
+      await first.locator('#auto').uncheck();
+      await first.locator('#toolsBtn').click();
+      await first.locator('#grammarNote').filter({ hasText: 'Suggestions are in the Grammar panel' }).waitFor();
+      await first.locator('#grammarChk').uncheck();
+      await first.locator('#grammarNote').filter({ hasText: 'Reload the page to remove the Grammar panel' }).waitFor();
+      assert.equal(prefs().grammar, false);
+    } else {
+      assert.ok(await first.locator('#grammarChk').isDisabled());
+      assert.match(await first.locator('#grammarNote').innerText(), /README/);
+    }
+    await first.locator('#toolsBtn').click();
+
+    const second = await editor(server.url), welcome = await open(server.url + '/welcome');
 
     // A file of the second tab cannot be saved (it changed on disk meanwhile): Quit in the first tab saves the first
     // tab's own file, then stops there, and both tabs take edits again.
@@ -124,11 +202,7 @@ const within = (promise, ms, what) => Promise.race([promise, pause(ms).then(() =
     const reply = second.locator('#reviewList textarea[aria-label="Reply"]');
     await second.locator('#sideTabs [data-tab="review"]').click();
     await reply.fill('Not sent yet');
-    await first.evaluate(async () => {
-      const { app } = await import('/static/util.js'), i = app.cm.getValue().indexOf('small project');
-      app.cm.setSelection(app.cm.posFromIndex(i), app.cm.posFromIndex(i + 'small project'.length));
-      app.startComment();
-    });
+    await comment(first, 'small project');
     await first.locator('#reviewText').fill('Half a thought');
     const quitFirst = async () => {
       await first.locator('#toolsBtn').click();
@@ -205,6 +279,15 @@ const within = (promise, ms, what) => Promise.race([promise, pause(ms).then(() =
     assert.equal(fs.readFileSync(path.join(other, 'main.tex'), 'utf8'), before);
     assert.equal(await readOnly(stale), false);
     assert.ok(switched.running, 'the editor still runs');
+
+    // Allowing shell escape there is an answer about that tab's project, so it must not apply to the open one.
+    await stale.locator('#toolsBtn').click();
+    stale.once('dialog', dialog => dialog.accept());
+    await stale.locator('#shellChk').click();
+    await stale.locator('#status', { hasText: 'this page shows another project' }).waitFor();
+    assert.deepEqual(prefs().shell_escape_projects, []);
+    assert.equal((await (await fetch(switched.url + '/api/settings')).json()).shell_escape, false);
+    await stale.locator('#toolsBtn').click();
 
     // A tab that does not answer: Quit cannot know of its changes and stops the editor, but that tab then says they
     // were not saved and shows them to copy, rather than say that all is saved.

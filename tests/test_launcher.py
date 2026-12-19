@@ -1,5 +1,6 @@
-"""Tests for starting the editor without a terminal (offline_tex_editor/launcher.py, --shortcut, --reuse, the log file
-and Quit). Standard library only:
+"""Tests for starting the editor without a terminal (offline_tex_editor/launcher.py, --shortcut, --reuse, the log file,
+Quit, finding TeX and the setup card's status, and the settings switches for grammar checking and shell escape).
+Standard library only:
 
     python3 -m unittest discover -s tests -v
 """
@@ -10,6 +11,7 @@ import plistlib
 import shutil
 import socket
 import stat
+import subprocess
 import sys
 import tempfile
 import threading
@@ -22,7 +24,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from offline_tex_editor import launcher, server  # noqa: E402
+from offline_tex_editor import grammar, launcher, server  # noqa: E402
 from test_server import ServerCase  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
@@ -141,6 +143,84 @@ class Shortcuts(unittest.TestCase):
             with self.assertRaises(SystemExit) as e:
                 server.main(['--shortcut'])
         self.assertIn('PowerShell is needed', str(e.exception))
+
+
+class FindingTeX(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.base = Path(self.tmp.name)
+        self.empty = self.base / 'empty'
+        self.empty.mkdir()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def tools(self, folder, names=('latexmk', 'pdflatex', 'synctex')):
+        """TeX's programs, named as on this computer: shutil.which only finds programs with .exe on Windows."""
+        for name in names:
+            executable(folder / launcher.exe(name))
+        return folder
+
+    def test_added_when_not_on_the_path(self):
+        tex = self.tools(self.base / 'texlive/2026/bin/x86_64-linux')
+        env = {'PATH': str(self.empty)}
+        with patch.object(launcher, 'registry_path', return_value=[]):
+            self.assertEqual(launcher.add_tex_to_path(None, env, [str(self.base / 'nothing'), str(tex)]), [str(tex)])
+            self.assertEqual(env['PATH'], f'{tex}{os.pathsep}{self.empty}')
+            self.assertEqual(launcher.add_tex_to_path(None, env, [str(tex)]), [])   # found now: nothing to add
+
+    def test_latexmk_without_tex_on_the_path(self):
+        """latexmk from the system's package manager, and TeX Live from its own installer, which is not on the PATH."""
+        system = self.tools(self.base / 'usr', ['latexmk'])
+        live = self.tools(self.base / 'texlive/2026/bin/x86_64-linux')
+        env = {'PATH': str(system)}
+        with patch.object(launcher, 'tex_folders', return_value=[str(live)]), \
+                patch.object(launcher, 'registry_path', return_value=[]):
+            self.assertEqual(launcher.tex_status(None, env)['missing'], [])
+        self.assertEqual(env['PATH'], f'{live}{os.pathsep}{system}')
+
+    def test_another_engine_is_enough(self):
+        """Some Linux packages leave out pdflatex or synctex: documents still compile, so nothing has to be installed."""
+        system = self.tools(self.base / 'usr', ['latexmk', 'lualatex'])
+        live = self.tools(self.base / 'texlive/2019/bin/x86_64-linux')
+        env = {'PATH': str(system)}
+        with patch.object(launcher, 'tex_folders', return_value=[str(live)]), \
+                patch.object(launcher, 'registry_path', return_value=[]):
+            status = launcher.tex_status(None, env)
+        self.assertTrue(status['ready'])
+        self.assertEqual(env['PATH'], str(system))   # and another TeX distribution does not take its place
+
+    @unittest.skipIf(os.name == 'nt', 'Windows has no executable bit')
+    def test_a_file_that_cannot_run_is_not_tex(self):
+        broken = self.tools(self.base / 'broken')
+        for tool in broken.iterdir():
+            tool.chmod(0o644)
+        env = {'PATH': str(self.empty)}
+        self.assertEqual(launcher.add_tex_to_path(None, env, [str(broken)]), [])
+        self.assertEqual(env['PATH'], str(self.empty))   # "Check again" would add the folder each time
+
+    def test_windows_perl_for_miktex(self):
+        miktex, perl = self.base / 'MiKTeX/miktex/bin/x64', self.base / 'Strawberry/perl/bin'
+        executable(miktex / 'latexmk.exe')
+        executable(perl / 'perl.exe')
+        env = {'PATH': str(self.empty)}
+        self.assertEqual(launcher.add_tex_to_path('win32', env, [str(miktex), str(perl)]), [str(miktex), str(perl)])
+        self.assertEqual(env['PATH'], f'{perl};{miktex};{self.empty}')
+
+    def test_status(self):
+        env, kind = {'PATH': str(self.empty)}, launcher.system()
+        with patch.object(launcher, 'tex_folders', return_value=[]), patch.object(launcher, 'registry_path', return_value=[]):
+            self.assertEqual(launcher.tex_status(None, env),
+                             {'system': kind, 'ready': False, 'missing': ['latexmk', 'pdflatex', 'synctex']})
+            env = {'PATH': str(self.tools(self.base / 'TeX Live' / 'bin'))}
+            self.assertEqual(launcher.tex_status(None, env), {'system': kind, 'ready': True, 'missing': []})
+
+    def test_usual_places(self):
+        self.assertEqual([launcher.system(p) for p in ('win32', 'darwin', 'linux')], ['windows', 'macos', 'linux'])
+        folders = launcher.tex_folders('darwin', {}, Path('/Users/a'))
+        self.assertEqual(folders[0], '/Library/TeX/texbin')
+        folders = launcher.tex_folders('win32', {'LOCALAPPDATA': 'C:\\Users\\a\\AppData\\Local'}, Path('C:/Users/a'))
+        self.assertIn(os.path.join('C:\\Users\\a\\AppData\\Local', 'Programs', 'MiKTeX', 'miktex', 'bin', 'x64'), folders)
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -369,6 +449,12 @@ class LogFile(unittest.TestCase):
 
 
 class Endpoints(ServerCase):
+    def test_setup_status_without_a_project(self):
+        with patch.object(server, 'ROOT', None):
+            code, data, _ = self.get('/api/app/setup')
+        self.assertEqual(code, 200)
+        self.assertEqual(set(data), {'system', 'ready', 'missing'})
+
     def test_quit(self):
         self.assertEqual(self.request('POST', '/api/app/quit', body='{}', headers={'Content-Type': 'text/plain'})[0], 403)
         self.assertEqual(self.post('/api/app/quit', headers={'Origin': 'https://other.test'})[0], 403)
@@ -386,6 +472,251 @@ class Endpoints(ServerCase):
             time.sleep(0.1)
         else:
             self.fail('the server is still answering')
+
+
+class Preferences(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        patcher = patch.object(launcher, 'data_home', return_value=Path(self.tmp.name) / 'data')
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(self.tmp.cleanup)
+
+    def test_saved_and_merged(self):
+        self.assertEqual(launcher.load_preferences(), {})
+        launcher.save_preferences(grammar=True)
+        launcher.save_preferences(other=1)
+        self.assertEqual(launcher.load_preferences(), {'grammar': True, 'other': 1})
+
+    def test_a_damaged_file_is_ignored(self):
+        for text in ('{not json', '[1, 2]', '{"shell_escape_projects": "/"}'):
+            launcher.preferences_file().parent.mkdir(parents=True, exist_ok=True)
+            launcher.preferences_file().write_text(text)
+            self.assertFalse(launcher.shell_escape_allowed('/'))
+
+    def test_shell_escape_per_project(self):
+        a, b = Path(self.tmp.name) / 'a', Path(self.tmp.name) / 'b'
+        launcher.allow_shell_escape(a, True)
+        launcher.allow_shell_escape(a, True)
+        self.assertTrue(launcher.shell_escape_allowed(a))
+        self.assertFalse(launcher.shell_escape_allowed(b))
+        self.assertEqual(launcher.shell_escape_projects(), [str(a.resolve())])
+        launcher.allow_shell_escape(a, False)
+        self.assertFalse(launcher.shell_escape_allowed(a))
+
+    def test_two_changes_at_once(self):
+        """Requests run in threads: neither project's permission may get lost, or come back, through the other's."""
+        load = launcher.load_preferences
+
+        def slow():
+            prefs = load()
+            time.sleep(0.02)
+            return prefs
+
+        roots = [Path(self.tmp.name) / str(n) for n in range(4)]
+        for on in (True, False):
+            with patch.object(launcher, 'load_preferences', slow):
+                threads = [threading.Thread(target=launcher.allow_shell_escape, args=(r, on)) for r in roots]
+                for t in threads:
+                    t.start()
+                for t in threads:
+                    t.join()
+            self.assertEqual([launcher.shell_escape_allowed(r) for r in roots], [on] * 4)
+
+
+class Switches(ServerCase):
+    """The settings menu's switches for what used to need --shell-escape and --grammar."""
+
+    def setUp(self):
+        self.data = tempfile.TemporaryDirectory()
+        patcher = patch.object(launcher, 'data_home', return_value=Path(self.data.name))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(self.data.cleanup)
+        self.addCleanup(grammar.stop)
+        super().setUp()
+
+    def switch(self, on, root=None):
+        return self.post('/api/settings', {'shell_escape': on, 'root': str(root or self.root)})
+
+    def another_project(self):
+        other = Path(self.tmp.name).resolve() / 'other'
+        shutil.copytree(self.root, other)
+        return other
+
+    def test_shell_escape_for_this_project_only(self):
+        self.assertFalse(self.get('/api/settings')[1]['shell_escape'])
+        self.assertNotIn('-shell-escape', server.latexmk_cmd('pdflatex'))
+        code, data, _ = self.switch(True)
+        self.assertEqual((code, data['shell_escape'], data['shell_escape_forced']), (200, True, False))
+        self.assertIn('-shell-escape', server.latexmk_cmd('pdflatex'))
+        # Kept outside the project, so a shared project cannot turn it on for the next person.
+        self.assertEqual(launcher.shell_escape_projects(), [str(self.root)])
+        self.assertFalse(any('preferences' in p.name for p in self.root.rglob('*')))
+        server.configure(self.root, self.main)   # opened again later
+        self.assertTrue(server.SHELL_ESCAPE)
+        other = self.another_project()
+        server.configure(other, self.main)
+        self.assertFalse(server.SHELL_ESCAPE)
+        server.configure(self.root, self.main)
+        self.assertFalse(self.switch(False)[1]['shell_escape'])
+        self.assertEqual(launcher.shell_escape_projects(), [])
+
+    def test_shell_escape_from_the_command_line_stays_on(self):
+        server.configure(self.root, self.main, shell_escape=True)
+        self.assertTrue(self.get('/api/settings')[1]['shell_escape_forced'])
+        code, data, _ = self.switch(False)
+        self.assertEqual(code, 400)
+        self.assertIn('--shell-escape', data['error'])
+        self.assertTrue(server.SHELL_ESCAPE)
+
+    def test_shell_escape_from_a_tab_of_another_project(self):
+        """The question in that tab was about its own project, not about the one that is open now."""
+        server.configure(self.another_project(), self.main)
+        code, data, _ = self.switch(True)
+        self.assertEqual((code, data.get('reload')), (409, True))
+        self.assertEqual(self.post('/api/settings', {'shell_escape': True})[0], 409)
+        self.assertFalse(server.SHELL_ESCAPE)
+        self.assertEqual(launcher.shell_escape_projects(), [])
+
+    def test_shell_escape_needs_a_plain_yes(self):
+        for value in ('false', 'true', 1, None):
+            self.assertEqual(self.switch(value)[0], 200)
+            self.assertFalse(server.SHELL_ESCAPE)
+
+    def test_opening_a_project_never_compiles_it_with_the_last_ones_shell_escape(self):
+        self.switch(True)
+        other, ran, compiles = self.another_project(), [], []
+
+        def allowed(root):   # asked while the project is being switched: a compile starts just then
+            compiles.append(threading.Thread(target=server.run_compile))
+            compiles[0].start()
+            time.sleep(0.3)
+            return False
+
+        def latexmk(cmd):
+            ran.append((server.ROOT, '-shell-escape' in cmd))
+            return 0, '', None
+
+        with patch.object(launcher, 'shell_escape_allowed', allowed), patch.object(server, 'run_latexmk', latexmk), \
+                patch.object(server, 'NO_INITIAL_COMPILE', True), patch.object(server, 'remember_project'):
+            server.activate_project(other)
+            compiles[0].join()
+        self.assertEqual(ran, [(other, False)])
+
+    def test_changes_are_not_compiled_with_another_projects_shell_escape(self):
+        """latexdiff can take a while: a project opened meanwhile may be allowed what this one is not."""
+        other = self.another_project()
+        launcher.allow_shell_escape(other, True)
+
+        def old_sources(rev, out):
+            out.mkdir(parents=True)
+            (out / 'main.tex').write_text('')
+
+        def latexdiff(*a, **kw):
+            server.configure(other, self.main)
+            return subprocess.CompletedProcess(a, 0, b'\\begin{document}', b'')
+
+        with patch.object(server, 'old_sources', old_sources), patch.object(server.shutil, 'which', return_value='x'), \
+                patch.object(server.subprocess, 'run', latexdiff), patch.object(server.subprocess, 'Popen') as latexmk:
+            self.assertRaises(server.Conflict, server.changes_pdf, 'abcd')
+        latexmk.assert_not_called()
+
+    def test_a_new_project_does_not_inherit_shell_escape(self):
+        """The permission of a project that was deleted since must not pass to another one that gets its folder."""
+        home = Path(self.data.name) / 'projects'
+        with patch.object(server, 'projects_home', return_value=home), patch.object(server, 'NO_INITIAL_COMPILE', True):
+            first = Path(self.post('/api/project/new', {'template': 'article', 'name': 'paper'})[1]['root'])
+            self.assertEqual(self.switch(True, first)[0], 200)
+            shutil.rmtree(first)
+            data = self.post('/api/project/new', {'template': 'article', 'name': 'paper'})[1]
+        self.assertEqual(Path(data['root']), first)
+        self.assertFalse(server.SHELL_ESCAPE)
+        self.assertEqual(launcher.shell_escape_projects(), [])
+
+    def test_the_warning_says_what_turned_shell_escape_on(self):
+        self.switch(True)
+        for options, why in (([], 'this project is allowed'), (['--shell-escape'], '--shell-escape lets')):
+            out = io.StringIO()
+            with patch.object(server, 'make_server', side_effect=SystemExit), patch.object(sys, 'stdout', out), \
+                    patch.object(server, 'remember_project'), self.assertRaises(SystemExit):
+                server.main(['--root', str(self.root), '--port', '1', *options])
+            self.assertIn('warning: ' + why, out.getvalue())
+
+    def test_switches_refuse_other_sites(self):
+        code, _, _ = self.post('/api/settings', {'shell_escape': True}, headers={'Origin': 'https://other.test'})
+        self.assertEqual(code, 403)
+        self.assertFalse(server.SHELL_ESCAPE)
+
+    def test_grammar_without_the_checker(self):
+        with patch.object(grammar, 'available', return_value=False):
+            status = self.get('/api/settings')[1]['grammar']
+            self.assertEqual(status, {'on': False, 'available': False, 'forced': False})
+            code, data, _ = self.post('/api/settings', {'grammar': True})
+        self.assertEqual(code, 400)
+        self.assertIn('README', data['error'])
+        self.assertEqual(launcher.load_preferences(), {})
+
+    def test_grammar_on_and_off_without_a_restart(self):
+        if not grammar.available():
+            self.skipTest('the grammar checker is not installed or checked out next to the editor')
+        def page():
+            return self.get('/')[1].decode()
+
+        self.assertNotIn('grammarTab', page())
+        code, data, _ = self.post('/api/settings', {'grammar': True})
+        self.assertEqual((code, data['grammar']['on']), (200, True))
+        self.assertIn('grammarTab', page())
+        code, data, _ = self.post('/api/grammar/check', {'text': 'They is ready.'})
+        self.assertEqual(code, 200)
+        self.assertTrue(data['diagnostics'])
+        self.assertEqual(launcher.load_preferences(), {'grammar': True})
+        code, data, _ = self.post('/api/settings', {'grammar': False})
+        self.assertEqual((code, data['grammar']['on']), (200, False))
+        self.assertNotIn('grammarTab', page())
+        self.assertEqual(self.post('/api/grammar/check', {'text': 'They is ready.'})[0], 404)
+        self.assertEqual(launcher.load_preferences(), {'grammar': False})
+
+    def test_grammar_from_the_command_line_stays_on(self):
+        with patch.dict(grammar.live, {'forced': True}):
+            code, data, _ = self.post('/api/settings', {'grammar': False})
+        self.assertEqual(code, 400)
+        self.assertIn('--grammar', data['error'])
+
+
+class GrammarAtStart(unittest.TestCase):
+    def test_remembered_switch_turns_it_on(self):
+        seen = []
+        with patch.object(launcher, 'load_preferences', return_value={'grammar': True}), \
+                patch.object(grammar, 'available', return_value=True), \
+                patch.object(grammar, 'turn_on', side_effect=lambda forced: seen.append(forced)), \
+                patch.object(server, 'run_editor') as run:
+            server.main(['--no-initial-compile'])
+        self.assertEqual(seen, [False])
+        run.assert_called_once()
+
+    def test_remembered_switch_without_the_checker_only_warns(self):
+        out = io.StringIO()
+        with patch.object(launcher, 'load_preferences', return_value={'grammar': True}), \
+                patch.object(grammar, 'available', return_value=False), \
+                patch.object(server, 'run_editor') as run, patch.object(sys, 'stdout', out):
+            server.main(['--no-initial-compile'])
+        run.assert_called_once()
+        self.assertIn('grammar checker is not installed', out.getvalue())
+
+    def test_a_checker_that_does_not_start(self):
+        """From a shortcut, nobody would see why the editor did not open: it starts without the checker."""
+        out = io.StringIO()
+        with patch.object(launcher, 'load_preferences', return_value={'grammar': True}), \
+                patch.object(grammar, 'available', return_value=True), \
+                patch.object(grammar, 'integration', side_effect=ImportError('made for another version')), \
+                patch.object(server, 'run_editor') as run:
+            with patch.object(sys, 'stdout', out):
+                server.main(['--no-initial-compile'])
+            run.assert_called_once()
+            self.assertRegex(out.getvalue(), 'warning: .*made for another version')
+            with self.assertRaises(ImportError):   # asked for on the command line
+                server.main(['--no-initial-compile', '--grammar'])
 
 
 if __name__ == '__main__':

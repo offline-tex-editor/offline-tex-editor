@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="vendor/codemirror/addon/dialog/dialog.min.css">
 <link rel="stylesheet" href="static/app.css">
 <link rel="stylesheet" href="static/quit.css">
+<link rel="stylesheet" href="static/setup.css">
 </head>
 <body>
 <!-- Icons, drawn as 24×24 line art: <svg class="ic"><use href="#i-name"/></svg>, or icon('name') in the scripts -->
@@ -69,10 +70,13 @@
   <label class="field">Compile only <select id="onlySelect"></select></label>
   <label class="chk" title="Images are drawn as empty boxes, which makes compiling much faster"><input type="checkbox" id="draftChk"> Fast draft compile (images as boxes)</label>
   <label class="chk"><input type="checkbox" id="spellChk"> Spell check (your browser's dictionary)</label>
+  <label class="chk" title="Grammar and spelling suggestions from the offline grammar checker, in a Grammar panel"><input type="checkbox" id="grammarChk"> Check grammar on this computer</label>
+  <div class="note" id="grammarNote"></div>
   <label class="chk" title="Shows the formula at the cursor as it will look, with your own \newcommand macros"><input type="checkbox" id="mathChk"> Preview math at the cursor</label>
 
   <label class="chk"><input type="checkbox" id="pdfDarkChk"> Dark PDF pages</label>
   <div class="note" id="pdfDarkNote">Light text on dark pages, in the preview only: pictures are inverted too, and downloaded PDFs are not changed.</div>
+  <label class="chk" title="Lets this project run programs on your computer when it compiles"><input type="checkbox" id="shellChk"> Allow shell escape for this project</label>
   <div class="note" id="shellNote"></div>
   <hr>
   <div class="row"><button id="wcBtn">Count words</button><span class="muted" id="wcNote"></span></div>
@@ -304,6 +308,7 @@
           <span id="findCount" aria-live="polite"></span>
           <button id="findPrev" title="Previous match (Shift+Enter)">↑</button><button id="findNext" title="Next match (Enter)">↓</button><button id="findClose" title="Close (Esc)">×</button>
         </div>
+        <section id="texSetup" class="texSetup" aria-label="Install TeX" hidden></section>
         <div id="pdfWrap" title="Double-click to jump to the source"><div id="pdf"><div id="pdfEmpty">No PDF yet.</div></div></div>
       </section>
     </div>

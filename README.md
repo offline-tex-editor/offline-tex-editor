@@ -89,6 +89,10 @@ Started from the shortcut, what the editor would print in a terminal goes to `ed
 `%LOCALAPPDATA%\offline-tex-editor` on Windows). From a clone of the source code, `./start.sh --shortcut` (or
 `.\start.cmd --shortcut`) makes a shortcut that runs the clone.
 
+The options you would otherwise type are in the ⚙ menu too: **Check grammar on this computer** turns on the
+[grammar checker](#grammar-checker), when it is installed, and **Allow shell escape for this project** does what
+`--shell-escape` does, for the open project only. Both are remembered in your user data folder, not in the project.
+
 ## Run
 
 Start the editor with a project already selected:
@@ -138,6 +142,10 @@ IEEEtran, llncs and elsarticle are in `texlive-publishers`).
   [grammar checker](#grammar-checker) (with Java for its fuller engine)
 - A browser from 2024 or later
 
+If the editor cannot find TeX, the start page (and the editor, where the PDF would be) shows how to install it on
+your system, with a **Check again** button. It also looks in the usual places of TeX Live, MiKTeX and MacTeX, so a
+TeX installed but missing from the PATH, as happens for programs started from a shortcut, is found anyway.
+
 Developed and tested on Linux. It is expected to work on macOS; on Windows it has not yet been tried with a real
 TeX installation, so reports are welcome.
 
@@ -186,7 +194,8 @@ TeX installation, so reports are welcome.
   undone. See [AI assistance](#ai-assistance)
 
 **Grammar and spelling (optional)**
-- With the [grammar checker](#grammar-checker) installed and `--grammar`: grammar and spelling suggestions for the
+- With the [grammar checker](#grammar-checker) installed and `--grammar` (or **Check grammar on this computer** in
+  the ⚙ menu): grammar and spelling suggestions for the
   open file or the whole project, highlighted in the source, each with an explanation and, where there is one, a fix
 - Files with suggestions get a marker in the file tree; fixes go through the editor's undo history and stay unsaved
   until you save
@@ -392,7 +401,7 @@ TeX installation, so reports are welcome.
 | `--main FILE` | see below | main `.tex` file, relative to `--root` |
 | `--engine NAME` | `auto` | `pdflatex`, `xelatex` or `lualatex`; see below |
 | `--jobname NAME` | name of the main file | PDF name in `build/` |
-| `--shell-escape` | off | let the document run programs (minted before v3, svg, gnuplottex); only for projects you trust |
+| `--shell-escape` | off | let the document run programs (minted before v3, svg, gnuplottex); only for projects you trust. For one project: **Allow shell escape for this project** in the ⚙ menu |
 | `--timeout N` | `600` | stop a compile after N seconds |
 | `--port N` | first free from 8765 | port; several projects can be open at once |
 | `--host ADDR` | `127.0.0.1` | bind address; the default is reachable only from your machine |
@@ -401,7 +410,7 @@ TeX installation, so reports are welcome.
 | `--log` | off | write what the editor prints to `editor.log` in its data folder instead of the terminal (what the shortcut does) |
 | `--shortcut` | | add the shortcut with the editor's icon (see [Start it like any other app](#start-it-like-any-other-app)), then exit |
 | `--no-initial-compile` | off | skip the compile at start-up |
-| `--grammar` | off | turn on the optional [grammar checker](#grammar-checker), installed separately |
+| `--grammar` | off | turn on the optional [grammar checker](#grammar-checker), installed separately; or **Check grammar on this computer** in the ⚙ menu |
 | `--ai` | on | enable [AI assistance](#ai-assistance) with local models or installed harnesses |
 | `--no-ai` | | disable AI assistance and provider configuration |
 | `--ai-config FILE` | user configuration directory | file for saved AI connections |
@@ -475,6 +484,10 @@ With pipx, add it to the editor's environment with
 `pipx inject offline-tex-editor git+https://github.com/offline-tex-editor/offline-grammar-checker.git`. From a clone
 of the editor, clone the checker into the same parent folder and run `./start.sh --grammar` (or
 `.\start.cmd --grammar`); nothing needs to be installed. Without `--grammar`, the editor runs on its own.
+
+Instead of `--grammar`, you can tick **Check grammar on this computer** in the ⚙ menu: it takes effect at once
+(reload the page to see the Grammar panel) and is remembered the next time the editor starts. If the checker cannot
+start then, the editor opens without it and prints why (to `editor.log` when started from the shortcut).
 
 Open **Grammar** with the **A with a checkmark** icon on the left. **Check now** checks the open file, unsaved edits
 included; **Check project** checks the project's `.tex` files. Click a suggestion to select its text, then apply its
@@ -613,11 +626,14 @@ The editor is meant for one person on their own machine. It has no login, so:
   checks as everything else: they stay inside the project folder, never go into `.git/` or `build/`, and are limited
   to editable types, images and PDFs. A `.latexmkrc` from the server is downloaded only when you accept it. Still,
   syncing a folder means trusting the people who can write to it, as with a shared git repository.
-- With `--grammar`, grammar checks go through the editor's own server, with the same checks as other requests.
+- With grammar checking on, grammar checks go through the editor's own server, with the same checks as other requests.
   LanguageTool, when installed, runs as a separate process that listens only on `127.0.0.1`; checking never goes
   online, and the grammar checker does not change project files on its own
 - Compiling runs `latexmk`, which reads the project's `.latexmkrc` (Perl code); `--shell-escape` lets the document
-  run programs. Only compile projects you trust, as with any LaTeX toolchain.
+  run programs. Only compile projects you trust, as with any LaTeX toolchain. **Allow shell escape for this
+  project** in the ⚙ menu asks first, applies to that project folder only, and is stored in your user data folder,
+  so a project you open (from Git, WebDAV, a ZIP or GitHub) cannot turn it on by itself. Nor does a new project that
+  gets the folder of a deleted one have it.
 
 To report a security problem privately, see
 [Contact](https://offline-tex-editor.github.io/#contact).
