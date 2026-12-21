@@ -1,12 +1,15 @@
 // The History panel: every recorded version of the project's text files, newest first, with who changed what. Click
 // an entry to see its changes over the editor (Shift+click another to see a range), hover a change to see who made it
 // and when, restore a file or the whole project, and label versions.
-import { $, el, icon, app, state, author, api, post, setStatus, confirmClick, debounce } from './util.js';
+// An entry of the list is a group of saves (the server's `id` is its first save, `last` its newest one). What is shown
+// and restored is pinned to the saves it had when it was clicked, so a save made meanwhile never changes it.
+import { $, el, icon, app, state, project, author, api, post, setStatus, confirmClick, debounce } from './util.js';
 import { hueOf, dayLabel, timeLabel, fullTime, shortTime, sameDay, viewTitle, names, sourceLabel, describe, tipText, layout } from './historyfmt.js';
 import { modeFor } from './editor.js';
 
 let entries = [], people = [], more = false, labelsOnly = false, me = '', stale = true;
-let sel = null;       // { anchor, from, to }: entry ids, from the older to the newer
+let elsewhere = false, off = false;   // the page shows another project than the open one; started with --no-history
+let sel = null;       // { anchor, from, to }: entry ids, from the older to the newer; revs: the saves they had then
 const opened = new Set();   // entries whose whole list of files is shown
 let view = null;      // the changes shown: the server's reply, plus its layout
 let cm = null, menu = null, loadSeq = 0;
@@ -19,16 +22,25 @@ const attrs = (e, a) => { for (const [k, v] of Object.entries(a)) e.setAttribute
 
 // ---------- the list ----------
 
+// Every request names the project the page shows: the server refuses it (409, reload) when another one is open now.
+const get = (path, q) => api(`${path}?` + new URLSearchParams({ root: project.root, ...q }));
+const send = (path, body) => post(path, { root: project.root, ...body });
+function refused(r) {
+  if (r.status !== 409 || !r.reload) return false;
+  elsewhere = true; sel = null; closeHistory(); render();
+  return true;
+}
+
 async function load(append = false) {
   const seq = ++loadSeq;
-  const q = new URLSearchParams({ limit: 100, ...(labelsOnly ? { labels: 1 } : {}),
-                                  ...(append && entries.length ? { before: entries[entries.length - 1].id } : {}) });
-  const r = await api('/api/history?' + q);
-  if (seq !== loadSeq) return;
+  const r = await get('/api/history', { limit: 100, ...(labelsOnly ? { labels: 1 } : {}),
+                                        ...(append && entries.length ? { before: entries[entries.length - 1].id } : {}) });
+  if (seq !== loadSeq || refused(r)) return;
   if (!r.ok) { $('histOut').textContent = r.error || 'the history could not be read'; $('histOut').className = 'err'; return; }
   $('histOut').textContent = ''; $('histOut').className = '';
-  entries = append ? entries.concat(r.entries) : r.entries;
-  people = r.authors; more = r.more; me = r.me; stale = false;
+  off = !!r.off;
+  entries = off ? [] : append ? entries.concat(r.entries) : r.entries;
+  people = r.authors || []; more = !!r.more; me = r.me || ''; stale = false;
   if (sel && (pos(sel.from) < 0 || pos(sel.to) < 0) && !append) { sel = null; closeHistory(); }
   renderWho(); render();
 }
@@ -39,6 +51,14 @@ function personChip(name) {
 }
 
 function render() {
+  $('histWho').hidden = elsewhere || off;
+  if (elsewhere || off) {
+    $('histList').replaceChildren(el('p', { className: 'note histEmpty' }, ...(off
+      ? ['The history is off: the editor was started with --no-history.']
+      : ['This page shows another project than the one the editor has open now. ',
+         el('button', { onclick: () => location.reload() }, 'Reload')])));
+    return;
+  }
   const rows = [];
   let lastDay = null;
   const [lo, hi] = sel ? [pos(sel.to), pos(sel.from)] : [-1, -1];
@@ -90,7 +110,11 @@ $('reviewName').addEventListener('input', () => {
 function editName() {
   const input = attrs(el('input', { value: author.name || me, maxLength: 100, spellcheck: false }), { 'aria-label': 'Your name' });
   const done = keep => {
-    if (keep) { author.name = input.value; $('reviewName').value = author.name; }
+    if (keep) {
+      author.name = input.value; $('reviewName').value = author.name;
+      // As when it is changed in the Review panel: suggesting mode turns off until it is set up for the new name.
+      $('reviewName').dispatchEvent(new Event('change'));
+    }
     renderWho();
   };
   input.onkeydown = e => { if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); };
@@ -116,7 +140,7 @@ function openMenu(entry, button) {
   menu = attrs(el('div', { className: 'histMenu' },
     item({ onclick: () => labelForm(entry) }, 'Label this version…'),
     i > 0 ? item({ title: 'Everything changed after this version, up to now',
-      onclick: () => { closeMenu(); sel = { anchor: entries[i - 1].id, from: entries[i - 1].id, to: entries[0].id }; render(); show(); } },
+      onclick: () => { closeMenu(); select(entries[i - 1].id, entries[i - 1].id, entries[0].id); } },
       'Compare with now') : null,
     restoreAll), { role: 'menu' });
   document.body.append(menu);
@@ -133,8 +157,9 @@ function labelForm(entry) {
   const input = attrs(el('input', { placeholder: 'For example: Submitted to ISSTA', maxLength: 200 }), { 'aria-label': 'Label' });
   const add = async () => {
     const name = input.value.trim(); if (!name) return input.focus();
-    const r = await post('/api/history/label', { entry: entry.id, name });
+    const r = await send('/api/history/label', { entry: entry.last, name });   // the version the list showed
     closeMenu();
+    if (refused(r)) return;
     if (!r.ok) return setStatus('could not add the label: ' + r.error, 'err');
     setStatus(`labelled the version "${name}"`, 'ok');
     load();
@@ -146,7 +171,8 @@ function labelForm(entry) {
 }
 
 async function unlabel(label) {
-  const r = await post('/api/history/unlabel', { id: label.id });
+  const r = await send('/api/history/unlabel', { id: label.id });
+  if (refused(r)) return;
   if (!r.ok) return setStatus('could not delete the label: ' + r.error, 'err');
   setStatus(`deleted the label "${label.name}"`, 'ok');
   load();
@@ -157,8 +183,11 @@ async function unlabel(label) {
 function pick(id, extend) {
   if (extend && sel) {
     const a = pos(sel.anchor), b = pos(id);
-    sel = { anchor: sel.anchor, from: entries[Math.max(a, b)].id, to: entries[Math.min(a, b)].id };
-  } else sel = { anchor: id, from: id, to: id };
+    select(sel.anchor, entries[Math.max(a, b)].id, entries[Math.min(a, b)].id);
+  } else select(id, id, id);
+}
+function select(anchor, from, to) {
+  sel = { anchor, from, to, revs: { from: entries[pos(from)].id, to: entries[pos(to)].last } };
   render(); show();
 }
 
@@ -175,23 +204,23 @@ function editorFor() {
 // Show the changes of the selected entries in one file (by default the one being edited, else the first one).
 async function show(path) {
   if (!sel) return;
-  const from = sel.from, to = sel.to, want = path || view?.path || state.current;
-  const q = p => api('/api/history/changes?' + new URLSearchParams({ from, to, ...(p ? { path: p } : {}) }));
+  const shown = sel, { from, to } = sel.revs, want = path || view?.path || state.current;
+  const q = p => get('/api/history/changes', { from, to, ...(p ? { path: p } : {}) });
   let r = await q(want);
   if (r.ok && !r.path && want) r = await q(null);   // that file did not change here: show the first one that did
-  if (sel?.from !== from || sel?.to !== to) return;
+  if (sel !== shown || refused(r)) return;
   if (!r.ok) return setStatus('cannot show that version: ' + r.error, 'err');
   view = { ...r, from, to, ...layout(r.runs) };
   open();
   const ed = editorFor();
-  const older = entries[pos(from)], newer = entries[pos(to)];
-  const single = from === to || !older;
-  $('hvTitle').textContent = viewTitle(single ? null : older.start, newer.end);
-  $('hvTitle').title = single ? fullTime(newer.end) : `${fullTime(older.start)} – ${fullTime(newer.end)}`;
+  const newer = entries[pos(sel.to)];
+  const single = sel.from === sel.to;
+  $('hvTitle').textContent = viewTitle(single ? null : r.start, r.end);
+  $('hvTitle').title = single ? fullTime(r.end) : `${fullTime(r.start)} – ${fullTime(r.end)}`;
   $('hvFile').replaceChildren(...r.files.map(f => el('option', { value: f.path, selected: f.path === r.path },
     f.path + (f.op === 'renamed' ? ` (renamed from ${f.from})` : f.op === 'edited' ? '' : ` (${f.op})`))));
   $('hvFile').hidden = !r.files.length;
-  const start = newer?.source === 'start' && from === to;
+  const start = newer?.source === 'start' && single;
   $('hvCount').textContent = !r.path ? 'No text files changed here' : start ? 'The project when its history started'
     : r.changes ? `${r.changes} change${r.changes === 1 ? '' : 's'} in ${r.path}` : `No changes left in ${r.path}`;
   const deleted = r.path && !r.exists;
@@ -268,9 +297,10 @@ function jump(dir) {
 
 async function restoreFile() {
   if (!view?.restore) return;
-  const path = view.path, point = view.restore, when = entries[pos(point.entry)]?.end;
+  const path = view.path, { time: when, ...point } = view.restore;
   if (app.isDirty(path) && !(await app.save(path, { compile: false }))) return;   // keep unsaved edits in the history too
-  const r = await post('/api/history/restore', { path, ...point });
+  const r = await send('/api/history/restore', { path, ...point });
+  if (refused(r)) return;
   if (!r.ok) return setStatus(`could not restore ${path}: ${r.error}`, 'err');
   if (r.created) await app.loadFiles();
   closeHistory(); $('histList').scrollTop = 0; load();   // the new entry is at the top
@@ -283,7 +313,8 @@ async function restoreFile() {
 
 async function restoreProject(entry) {
   if (!(await app.saveAll())) return setStatus('not restored: an open file could not be saved', 'err');
-  const r = await post('/api/history/restore-project', { entry: entry.id });
+  const r = await send('/api/history/restore-project', { entry: entry.last });   // the version the list showed
+  if (refused(r)) return;
   if (!r.ok) return setStatus('could not restore the project: ' + r.error, 'err');
   closeHistory(); $('histList').scrollTop = 0; load();   // the new entry is at the top
   r.deleted.forEach(p => app.dropDoc(p));
@@ -298,10 +329,11 @@ async function restoreProject(entry) {
 // ---------- wiring ----------
 
 export const historyOpen = () => load();   // also notices files changed outside the editor
-// After a save, a sync or a pull: the list is read again when it is on screen, else the next time it is shown.
+// After a save, a sync or a pull: the list is read again when it is on screen, else the next time it is shown. The
+// changes on screen stay as they are: they show the saves that were picked.
 export const historySoon = debounce(() => {
   stale = true;
-  if (paneShown()) load().then(() => { if (isOpen() && sel && pos(sel.to) >= 0) show(); });
+  if (paneShown()) load();
 }, 400);
 
 $('histRefresh').onclick = () => load();

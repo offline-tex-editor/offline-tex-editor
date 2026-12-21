@@ -885,9 +885,11 @@ def fs_upload(b):
 
 
 # ---------- history ----------
-# Every change to the text files is recorded in build/.editor-history/ (see history.py), with who made it: the name
-# the page sends (X-Author), else git's user.name, else the login name. Recording never fails what the user did.
+# Every change to the text files is recorded in .editor-history/ (see history.py), with who made it: the name the
+# page sends (X-Author), else git's user.name, else the login name. Recording never fails what the user did.
+# --no-history turns it off.
 
+HISTORY = True
 _fallback_author = {}
 
 
@@ -920,7 +922,7 @@ def author():
 def record(paths=None, source='edit', authors=None, **kw):
     """Record changes to `paths` (None: every file) in the history. Edits and restores are signed by the person who
     asked for them; changes from outside the editor by nobody."""
-    if ROOT is None:
+    if ROOT is None or not HISTORY:
         return None
     if authors is None:
         authors = [author()] if source in ('edit', 'restore') else []
@@ -993,8 +995,21 @@ def git_recorded(op):
     return run
 
 
+def project_history(b):
+    """The history of the project the page shows. Refused for a page left open on another project, which would
+    otherwise see, restore or label the history of the one open now. Restores and labels call it under project_lock,
+    so the project cannot change while they run."""
+    same_project(b)
+    if not HISTORY:
+        raise UserError('the history is off: the editor was started with --no-history')
+    return history.of(ROOT)
+
+
 def h_history(q):
-    h = history.of(ROOT)
+    if not HISTORY:
+        same_project(q)
+        return {'off': True, 'root': str(ROOT)}
+    h = project_history(q)
     if not q.get('before'):
         record(None, 'outside')
     try:
@@ -1005,11 +1020,12 @@ def h_history(q):
 
 
 def h_history_changes(q):
+    h = project_history(q)
     to = q.get('to') or ''
     path = q.get('path') or None
     if path is not None and not history.valid_rel(path):
         raise UserError(f'{path} is not a text file of the project')
-    return history.of(ROOT).changes(q.get('from') or to, to, path)
+    return h.changes(q.get('from') or to, to, path)
 
 
 def write_atomic(p, data):
@@ -1039,10 +1055,15 @@ def h_history_restore(b):
     name = b.get('name') or rel
     if point not in ('after', 'before') or not isinstance(entry, str):
         raise UserError('choose a version to restore')
+    with project_lock:
+        h = project_history(b)
+        return restore_file(h, rel, name, entry, point)
+
+
+def restore_file(h, rel, name, entry, point):
     p = restorable(rel)
     if not history.valid_rel(name):
         raise UserError(f'{name} is not a text file of the project')
-    h = history.of(ROOT)
     with fs_lock, h.lock:
         data = h.content(name, entry, point)
         if data is None:
@@ -1056,7 +1077,8 @@ def h_history_restore(b):
         try:
             write_atomic(p, data)
         finally:
-            h.track([rel], [author()], 'restore', extra={'restored': {'entry': entry, 'time': h.entries[h.index(entry)]['end']}})
+            when = h.entries[h.index(entry)]['end']
+            h.track([rel], [author()], 'restore', extra={'restored': {'entry': entry, 'time': when}})
     return {'path': rel, 'mtime': p.stat().st_mtime, 'changed': True, 'created': not existed}
 
 
@@ -1067,7 +1089,11 @@ def h_history_restore_project(b):
     entry = b.get('entry')
     if not isinstance(entry, str):
         raise UserError('choose a version to restore')
-    h = history.of(ROOT)
+    with project_lock:
+        return restore_project(project_history(b), entry)
+
+
+def restore_project(h, entry):
     out = {'changed': [], 'created': [], 'deleted': [], 'kept': []}
     stamp = time.strftime('%Y%m%d-%H%M%S')
     with fs_lock, h.lock:
@@ -1103,11 +1129,13 @@ def h_history_restore_project(b):
 
 
 def h_history_label(b):
-    return {'label': history.of(ROOT).add_label(b.get('entry'), b.get('name'), author())}
+    with project_lock:
+        return {'label': project_history(b).add_label(b.get('entry'), b.get('name'), author())}
 
 
 def h_history_unlabel(b):
-    history.of(ROOT).delete_label(b.get('id'))
+    with project_lock:
+        project_history(b).delete_label(b.get('id'))
     return {'deleted': True}
 
 
@@ -1492,7 +1520,7 @@ def unpack_project_zip(name, encoded):
     total = 0
     count = 0
     unpacked = 0
-    skipped = {'.git', 'build', 'node_modules', '__pycache__', '.editor-trash'}
+    skipped = {'.git', 'build', 'node_modules', '__pycache__', '.editor-trash', project.HISTORY_DIR}
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             for info in archive.infolist():
@@ -1967,6 +1995,8 @@ def main(argv=None):
                     help='add a shortcut with the editor\'s icon (applications menu, Start menu or ~/Applications, and '
                          'the desktop) that starts the editor and opens it, then exit')
     ap.add_argument('--no-initial-compile', action='store_true')
+    ap.add_argument('--no-history', action='store_true',
+                    help='keep no history of the versions of your files (in .editor-history/ of each project)')
     ap.add_argument('--grammar', action='store_true',
                     help='enable local grammar and spelling checks (installed package or neighboring offline-grammar-checker checkout)')
     ai_flags = ap.add_mutually_exclusive_group()
@@ -2025,7 +2055,8 @@ def main(argv=None):
 
 def run_editor(a):
     """Run the configured editor, optionally inside an extension's lifetime."""
-    global PROJECT_OPTIONS, NO_INITIAL_COMPILE, ALLOWED_HOSTS, ANY_HOST, SHELL_ESCAPE
+    global PROJECT_OPTIONS, NO_INITIAL_COMPILE, ALLOWED_HOSTS, ANY_HOST, SHELL_ESCAPE, HISTORY
+    HISTORY = not a.no_history
     PROJECT_OPTIONS = {'host': a.host, 'engine': a.engine, 'shell_escape': a.shell_escape, 'timeout': a.timeout,
                        'ai_enabled': a.ai, 'ai_config': a.ai_config}
     NO_INITIAL_COMPILE = a.no_initial_compile

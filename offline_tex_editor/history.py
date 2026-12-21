@@ -1,12 +1,14 @@
 """Project history: the versions of the project's text files, recorded as they change, so any of them can be looked
 at, compared and restored, with who made each change.
 
-Everything is kept in build/.editor-history/ (with a .gitignore of its own, so git leaves it out):
+Everything is kept in .editor-history/ at the project root, so cleaning build/ keeps it. It has a .gitignore of its
+own, so git leaves it out, and the file list, WebDAV syncs and exports skip it (project.SKIP_DIRS):
 
 - objects/ab/cdef…: each version of a file, once, compressed with zlib and named by the SHA-256 of its bytes;
 - log.jsonl: one JSON object per line, only ever appended to: entries (what changed in which files, when, by whom)
-  and labels. A line with the id of an earlier entry replaces it: saves a few minutes apart by the same person are
-  grouped into one entry, as Overleaf does.
+  and labels. Each save is an entry of its own, with an id that never changes, so a restore brings back exactly the
+  version that was shown. The list groups saves a few minutes apart by the same person, as Overleaf does (see
+  groups()). Logs written before then can have a line with the id of an earlier entry, which replaces it.
 
 Entries come from saves in the editor, project-wide replace, new, renamed, deleted and added files, restores, WebDAV
 syncs and git pulls. A change made outside the editor (another editor, a script) is noticed the next time the file is
@@ -33,8 +35,8 @@ from pathlib import Path, PurePosixPath
 from . import project
 
 MAX_FILE = project.MAX_SCAN
-GROUP_GAP = 5 * 60       # a save this soon after the last one by the same person joins its entry…
-GROUP_SPAN = 60 * 60     # …while the entry spans at most this long
+GROUP_GAP = 5 * 60       # a save this soon after the last one by the same person joins its group in the list…
+GROUP_SPAN = 60 * 60     # …while the group spans at most this long
 MAX_NAME = 100
 MAX_LABEL = 200
 SOURCES = ('start', 'edit', 'outside', 'webdav', 'git', 'restore')
@@ -198,7 +200,7 @@ def count_changes(runs):
 class History:
     def __init__(self, root):
         self.root = Path(root)
-        self.dir = self.root / 'build' / '.editor-history'
+        self.dir = self.root / project.HISTORY_DIR
         self.lock = threading.RLock()
         self._busy = 0
         self._stats = {}     # rel -> (size, mtime_ns, hash) of the file when last read, so unchanged files are not read
@@ -340,9 +342,9 @@ class History:
             d = zlib.decompressobj()
             data = d.decompress(packed, MAX_FILE + 1)
         except (OSError, zlib.error):
-            raise HistoryError('the content of this version is missing from build/.editor-history')
+            raise HistoryError('the content of this version is missing from .editor-history')
         if len(data) > MAX_FILE or d.unconsumed_tail or sha(data) != h:
-            raise HistoryError('the content of this version is damaged in build/.editor-history')
+            raise HistoryError('the content of this version is damaged in .editor-history')
         return data
 
     def text(self, h):
@@ -468,16 +470,10 @@ class History:
                 if rel in files and names:
                     files[rel]['authors'] = list(names)
             authors = [a for a in dict.fromkeys(authors) if a]
-            plain = all(f['before'] and f['after'] and 'from' not in f for f in files.values())
-            if (source == 'edit' and plain and last and last['source'] == 'edit' and last['authors'] == authors
-                    and not any(lb['entry'] == last['id'] for lb in self.labels.values())
-                    and 0 <= t - last['end'] <= GROUP_GAP and t - last['start'] <= GROUP_SPAN and not extra):
-                entry = self._amend(last, files, t)
-            else:
-                entry = {'type': 'entry', 'id': 'e-' + secrets.token_hex(6), 'start': t, 'end': t,
-                         'authors': authors, 'source': source, 'files': files, **(extra or {})}
-                self._append([entry])
-                self.entries.append(entry)
+            entry = {'type': 'entry', 'id': 'e-' + secrets.token_hex(6), 'start': t, 'end': t,
+                     'authors': authors, 'source': source, 'files': files, **(extra or {})}
+            self._append([entry])
+            self.entries.append(entry)
             for rel, f in files.items():
                 if f['after']:
                     self.head[rel] = f['after']
@@ -485,24 +481,6 @@ class History:
                     self.head.pop(rel, None)
             self._compact()
             return entry
-
-    def _amend(self, last, files, t):
-        merged = {rel: dict(f) for rel, f in last['files'].items()}
-        for rel, f in files.items():
-            if rel in merged:
-                merged[rel]['after'] = f['after']
-                if merged[rel]['after'] == merged[rel]['before'] and 'from' not in merged[rel]:
-                    del merged[rel]   # changed back to how it was: nothing to show
-            else:
-                merged[rel] = f
-        if not merged:
-            self._append([{'type': 'entry', 'id': last['id'], 'deleted': True}])
-            self.entries.pop()
-            return None
-        entry = dict(last, files=merged, end=t)
-        self._append([entry])
-        self.entries[-1] = entry
-        return entry
 
     def scan(self, source='outside', authors=(), file_authors=None):
         """Record changes made to any file since the history last looked (unless a sync or git operation is
@@ -548,14 +526,46 @@ class History:
                 out.append({'path': rel, 'op': 'created' if not f['before'] else 'deleted' if not f['after'] else 'edited'})
         return out
 
-    def _view(self, e):
-        authors = list(e['authors'])
-        for f in e['files'].values():
+    def groups(self):
+        """The entries as the list shows them, oldest first: [(first index, last index)]. A save joins the group
+        before it when the same people saved it, no more than GROUP_GAP after the group's last save and GROUP_SPAN
+        after its first, it only edited files the group has, and the group's last save has no label. Each save keeps
+        its own entry, so a group that grew still shows, and restores, the saves it had."""
+        labelled = {lb['entry'] for lb in self.labels.values()}
+        out = []
+        for k, e in enumerate(self.entries):
+            if out:
+                i, j = out[-1]
+                first, last = self.entries[i], self.entries[j]
+                plain = all(f['before'] and f['after'] and 'from' not in f for f in e['files'].values())
+                if (e['source'] == 'edit' and first['source'] == 'edit' and plain and e['authors'] == first['authors']
+                        and last['id'] not in labelled and not any(x in e for x in ('restored', 'note'))
+                        and 0 <= e['end'] - last['end'] <= GROUP_GAP and e['end'] - first['start'] <= GROUP_SPAN):
+                    out[-1] = (i, k)
+                    continue
+            out.append((k, k))
+        return out
+
+    def _view(self, i, j):
+        """A group of entries as the list shows it: `id` is its first entry's (the same as it grows), `last` its last
+        entry's (the version it shows). None when its saves changed every file back."""
+        first, last = self.entries[i], self.entries[j]
+        files = {rel: dict(f) for rel, f in first['files'].items()}
+        for e in self.entries[i + 1:j + 1]:   # saves that joined a group only edit files
+            for rel, f in e['files'].items():
+                files.setdefault(rel, dict(f))['after'] = f['after']
+        files = {rel: f for rel, f in files.items() if f['before'] != f['after'] or 'from' in f}
+        if not files:
+            return None
+        authors = list(first['authors'])
+        for f in files.values():
             authors += [a for a in f.get('authors', []) if a not in authors]
-        labels = sorted((lb for lb in self.labels.values() if lb['entry'] == e['id']), key=lambda lb: lb['time'])
-        return {'id': e['id'], 'start': e['start'], 'end': e['end'], 'authors': authors, 'source': e['source'],
-                'files': self.ops(e), 'labels': [{k: lb.get(k) for k in ('id', 'name', 'time', 'author')} for lb in labels],
-                **{k: e[k] for k in ('restored', 'note') if k in e}}
+        ids = {e['id'] for e in self.entries[i:j + 1]}
+        labels = sorted((lb for lb in self.labels.values() if lb['entry'] in ids), key=lambda lb: lb['time'])
+        return {'id': first['id'], 'last': last['id'], 'saves': j - i + 1, 'start': first['start'], 'end': last['end'],
+                'authors': authors, 'source': first['source'], 'files': self.ops({'files': files}),
+                'labels': [{k: lb.get(k) for k in ('id', 'name', 'time', 'author')} for lb in labels],
+                **{k: last[k] for k in ('restored', 'note') if k in last}}
 
     def authors(self):
         """Every name in the history, in the order they first appear (so colours stay the same)."""
@@ -572,21 +582,21 @@ class History:
         return list(seen)
 
     def page(self, before=None, limit=100, labelled=False):
-        """Entries, newest first: `limit` of them, older than the entry `before` when given."""
+        """Groups of entries (see groups()), newest first: `limit` of them, older than the group `before` when
+        given."""
         with self.lock:
             self._load()
-            entries = self.entries
+            views = [v for v in (self._view(i, j) for i, j in self.groups()) if v]
+            total = len(views)
             if labelled:
-                ids = {lb['entry'] for lb in self.labels.values()}
-                entries = [e for e in entries if e['id'] in ids]
-            end = len(entries)
+                views = [v for v in views if v['labels']]
+            end = len(views)
             if before:
-                end = next((i for i, e in enumerate(entries) if e['id'] == before), None)
+                end = next((i for i, v in enumerate(views) if v['id'] == before), None)
                 if end is None:
                     raise HistoryError('that version is not in the history (any more)')
-            chosen = entries[max(0, end - limit):end][::-1]
-            return {'entries': [self._view(e) for e in chosen], 'more': end > limit, 'authors': self.authors(),
-                    'total': len(self.entries)}
+            return {'entries': views[max(0, end - limit):end][::-1], 'more': end > limit, 'authors': self.authors(),
+                    'total': total}
 
     def _names(self, i, j, path):
         """The name `path` had after each entry i..j, going back through renames, and the name before entry i."""
@@ -630,10 +640,11 @@ class History:
             if i > j:
                 i, j = j, i
             files = self.range_files(i, j)
+            span = {'start': self.entries[i]['start'], 'end': self.entries[j]['end']}
             if path is None and files:
                 path = files[0]['path']
             if path not in {f['path'] for f in files}:
-                return {'files': files, 'path': None, 'runs': [], 'steps': [], 'changes': 0}
+                return {'files': files, 'path': None, 'runs': [], 'steps': [], 'changes': 0, **span}
             names, first = self._names(i, j, path)
             base = self.state(i - 1).get(first)
             runs = [['eq', self.text(base), -1]] if base else []
@@ -657,8 +668,10 @@ class History:
             # What "restore" brings back: the file as shown, or for a deleted one, its last content.
             point = (self.entries[j]['id'], 'after', path) if exists else last_seen
             restore = dict(zip(('entry', 'point', 'name'), point)) if point else None
+            if restore:
+                restore['time'] = self.entries[self.index(restore['entry'])]['end']
             return {'files': files, 'path': path, 'runs': runs, 'steps': steps, 'changes': count_changes(runs),
-                    'exists': exists, 'restore': restore}
+                    'exists': exists, 'restore': restore, **span}
 
     def content(self, rel, entry_id, point='after'):
         """The bytes of `rel` just after (or before) an entry, or None when it did not exist then."""

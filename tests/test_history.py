@@ -1,8 +1,10 @@
 """Tests for the project history (history.py) and its routes: recording, grouping, who made each change, changes from
-outside the editor, WebDAV and git, the changes view, labels and restoring. Standard library only:
+outside the editor, WebDAV and git, the changes view, labels, restoring, and pages left open on another project.
+Standard library only:
 
     python3 -m unittest discover -s tests -v
 """
+import io
 import json
 import os
 import random
@@ -12,15 +14,16 @@ import sys
 import tempfile
 import time
 import unittest
+import zipfile
 import zlib
 from pathlib import Path
 from unittest.mock import patch
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from offline_tex_editor import history, server, webdav  # noqa: E402
+from offline_tex_editor import history, project, server, webdav  # noqa: E402
 from test_server import ServerCase, write  # noqa: E402
 from test_webdav import FakeDav  # noqa: E402
 
@@ -138,6 +141,10 @@ class HistoryCase(unittest.TestCase):
     def ids(self, h=None):
         return [e['id'] for e in (h or self.h).entries]
 
+    def listed(self):
+        """The entries of the list, oldest first."""
+        return self.h.page(limit=500)['entries'][::-1]
+
 
 class Recording(HistoryCase):
     def test_history_starts_with_the_project_as_it_was(self):
@@ -158,39 +165,56 @@ class Recording(HistoryCase):
         self.assertIsNone(self.h.scan())
         self.assertEqual(len(self.h.entries), n)
 
-    def test_saves_a_few_minutes_apart_are_one_entry(self):
-        self.save('main.tex', 'One.\n')
+    def test_saves_a_few_minutes_apart_are_one_entry_of_the_list(self):
+        first = self.save('main.tex', 'One.\n')
         self.clock.tick(240)
         self.save('sec/intro.tex', 'Intro, longer.\n')
         self.clock.tick(240)
-        self.save('main.tex', 'One. Two.\n')
-        self.assertEqual(len(self.h.entries), 2)
-        e = self.h.entries[-1]
-        self.assertEqual(sorted(e['files']), ['main.tex', 'sec/intro.tex'])
+        last = self.save('main.tex', 'One. Two.\n')
+        self.assertEqual(len(self.h.entries), 4)   # each save is kept on its own
+        e = self.listed()[-1]
+        self.assertEqual((len(self.listed()), e['id'], e['last'], e['saves']), (2, first['id'], last['id'], 3))
+        self.assertEqual(e['files'], [{'path': 'main.tex', 'op': 'edited'}, {'path': 'sec/intro.tex', 'op': 'edited'}])
         self.assertEqual(e['end'] - e['start'], 480)
-        runs = self.h.changes(e['id'], e['id'], 'main.tex')['runs']
+        runs = self.h.changes(e['id'], e['last'], 'main.tex')['runs']
         self.assertEqual(runs_text(runs, ('eq', 'del')), 'Hello.\n')   # from before the first save of the group
         self.assertEqual(runs_text(runs, ('eq', 'add')), 'One. Two.\n')
+
+    def test_a_version_shown_stays_the_same_when_the_entry_grows(self):
+        a = self.save('main.tex', 'A.\n')
+        shown = self.listed()[-1]
+        self.clock.tick(60)
+        self.save('main.tex', 'B.\n')   # joins the same entry of the list
+        grown = self.listed()[-1]
+        self.assertEqual((grown['id'], grown['saves']), (shown['id'], 2))
+        self.assertEqual(shown['last'], a['id'])
+        r = self.h.changes(shown['id'], shown['last'], 'main.tex')
+        self.assertEqual(runs_text(r['runs'], ('eq', 'add')), 'A.\n')
+        self.assertEqual((r['restore'], r['start'], r['end']),
+                         ({'entry': a['id'], 'point': 'after', 'name': 'main.tex', 'time': a['end']}, a['start'], a['end']))
+        self.assertEqual(self.h.content('main.tex', r['restore']['entry']), b'A.\n')
+        again = history.History(self.root)   # also as the log has it
+        self.assertEqual(again.content('main.tex', a['id']), b'A.\n')
 
     def test_a_pause_or_a_long_entry_starts_a_new_one(self):
         self.save('main.tex', 'One.\n')
         self.clock.tick(history.GROUP_GAP + 1)
         self.save('main.tex', 'Two.\n')
-        self.assertEqual(len(self.h.entries), 3)
+        self.assertEqual(len(self.listed()), 3)
         for _ in range(20):
             self.clock.tick(history.GROUP_GAP - 1)
             self.save('main.tex', f'{self.clock.t}\n')
-        spans = [e['end'] - e['start'] for e in self.h.entries[2:]]
+        spans = [e['end'] - e['start'] for e in self.listed()[2:]]
         self.assertGreater(len(spans), 1)
         self.assertTrue(all(s <= history.GROUP_SPAN for s in spans))
 
     def test_another_person_or_a_label_starts_a_new_entry(self):
         self.save('main.tex', 'One.\n')
         self.save('main.tex', 'Two.\n', who='Alan')
-        self.assertEqual([e['authors'] for e in self.h.entries], [[], ['Ada'], ['Alan']])
-        self.h.add_label(self.h.entries[-1]['id'], 'Sent')
+        self.assertEqual([e['authors'] for e in self.listed()], [[], ['Ada'], ['Alan']])
+        self.h.add_label(self.listed()[-1]['last'], 'Sent')
         self.save('main.tex', 'Three.\n', who='Alan')
-        self.assertEqual(len(self.h.entries), 4)   # the labelled version stays as it was labelled
+        self.assertEqual(len(self.listed()), 4)   # the labelled version stays as it was labelled
 
     def test_creating_deleting_and_renaming_are_entries_of_their_own(self):
         self.save('main.tex', 'One.\n')
@@ -205,16 +229,14 @@ class Recording(HistoryCase):
                                [{'path': 'parts/intro.tex', 'op': 'renamed', 'from': 'sec/intro.tex'}]])
         self.assertEqual(sorted(self.h.head), ['new.tex', 'parts/intro.tex'])
 
-    def test_changing_back_drops_the_file_and_an_empty_entry(self):
+    def test_changing_back_drops_the_file_and_an_empty_entry_from_the_list(self):
         self.save('main.tex', 'One.\n')
         self.save('sec/intro.tex', 'Other.\n')
         self.save('main.tex', 'Hello.\n')
-        self.assertEqual(list(self.h.entries[-1]['files']), ['sec/intro.tex'])
+        self.assertEqual(self.listed()[-1]['files'], [{'path': 'sec/intro.tex', 'op': 'edited'}])
         self.save('sec/intro.tex', 'Intro.\n')
-        self.assertEqual(len(self.h.entries), 1)
-        again = history.History(self.root)
-        again._load()
-        self.assertEqual(len(again.entries), 1)
+        self.assertEqual([e['source'] for e in self.listed()], ['start'])
+        self.assertEqual(len(self.h.entries), 5)   # the saves are still kept
 
     def test_a_change_outside_is_dated_by_the_file(self):
         self.h.scan()
@@ -320,14 +342,24 @@ class TheLog(HistoryCase):
     def test_the_log_is_compacted_once_most_lines_are_replaced(self):
         self.save('main.tex', 'zero\n')
         self.h.add_label(self.h.entries[0]['id'], 'Start')
-        for n in range(1100):
-            self.save('main.tex', f'{n}\n')
-        self.assertEqual(len(self.h.entries), 2)
+        for n in range(600):
+            self.h.delete_label(self.h.add_label(self.h.entries[1]['id'], f'Try {n}')['id'])
+        self.save('main.tex', 'one\n')
         self.assertLess(len(self.h.log.read_bytes().splitlines()), 1100)
         again = history.History(self.root)
         again._load()
         self.assertEqual((self.ids(again), list(again.labels)), (self.ids(), list(self.h.labels)))
-        self.assertEqual(again.head['main.tex'], history.sha(b'1099\n'))
+        self.assertEqual(again.head['main.tex'], history.sha(b'one\n'))
+
+    def test_an_older_log_with_replaced_entries(self):
+        """Before each save had an entry of its own, a save a few minutes after the last one rewrote its entry."""
+        e = self.save('main.tex', 'One.\n')
+        with open(self.h.log, 'ab') as f:
+            after = self.h._put(b'One. Two.\n')
+            f.write(json.dumps(dict(e, end=e['end'] + 60, files={'main.tex': dict(e['files']['main.tex'], after=after)})).encode() + b'\n')
+        again = history.History(self.root)
+        self.assertEqual([x['saves'] for x in again.page()['entries']], [1, 1])
+        self.assertEqual(again.content('main.tex', e['id']), b'One. Two.\n')
 
     def test_git_never_takes_the_history(self):
         self.save('main.tex', 'One.\n')
@@ -338,11 +370,16 @@ class TheLog(HistoryCase):
                                  capture_output=True, text=True, env=GIT_ENV).stdout
             self.assertNotIn('.editor-history', out)
 
-    def test_a_deleted_build_folder_starts_again(self):
+    def test_kept_at_the_project_root_apart_from_the_files_and_build(self):
         self.save('main.tex', 'One.\n')
-        shutil.rmtree(self.root / 'build')
+        self.assertEqual(self.h.dir, self.root / '.editor-history')
+        write(self.root, {'build/main.pdf': b'%PDF', '.editor-history/stray.tex': 'Not a project file.\n'})
+        shutil.rmtree(self.root / 'build')   # cleaning build/ keeps the history
         self.save('main.tex', 'Two.\n')
-        self.assertEqual([e['source'] for e in self.h.entries], ['start', 'edit'])
+        self.assertEqual([e['source'] for e in self.h.entries], ['start', 'edit', 'edit'])
+        self.assertEqual(sorted(rel for _, rel in project.walk(self.root)), ['main.tex', 'sec/intro.tex'])
+        self.assertFalse(webdav.syncable('.editor-history/stray.tex'))
+        self.assertFalse(history.valid_rel('.editor-history/stray.tex'))
 
 
 class Reading(HistoryCase):
@@ -392,7 +429,7 @@ class Reading(HistoryCase):
         gone = self.h.track(['main.tex'], ['Ada'])
         r = self.h.changes(gone['id'], gone['id'], 'main.tex')
         self.assertEqual((r['exists'], r['runs']), (False, [['del', 'Last words.\n', 0]]))
-        self.assertEqual(r['restore'], {'entry': gone['id'], 'point': 'before', 'name': 'main.tex'})
+        self.assertEqual(r['restore'], {'entry': gone['id'], 'point': 'before', 'name': 'main.tex', 'time': gone['end']})
         self.assertEqual(self.h.content('main.tex', gone['id'], 'before'), b'Last words.\n')
         self.assertIsNone(self.h.content('main.tex', gone['id'], 'after'))
 
@@ -421,7 +458,22 @@ class Reading(HistoryCase):
 
 # ---------- through the server ----------
 
-class HistoryApi(ServerCase):
+class HistoryServerCase(ServerCase):
+    """The History panel's requests name the project the page shows."""
+
+    def hget(self, route, **q):
+        return self.get(f'{route}?' + urlencode({'root': str(self.root), **q}))
+
+    def hpost(self, route, body, **kw):
+        return self.post(route, {'root': str(self.root), **body}, **kw)
+
+    def entries(self):
+        code, r, _ = self.hget('/api/history')
+        self.assertEqual(code, 200, r)
+        return r['entries']
+
+
+class HistoryApi(HistoryServerCase):
     files = {'main.tex': '\\documentclass{article}\n\\begin{document}\nHello.\n\\end{document}\n',
              'sec/intro.tex': 'Intro.\n'}
 
@@ -436,17 +488,12 @@ class HistoryApi(ServerCase):
         self.assertEqual(code, 200, r)
         return r
 
-    def entries(self):
-        code, r, _ = self.get('/api/history')
-        self.assertEqual(code, 200, r)
-        return r['entries']
-
     def test_saves_are_signed_with_the_name_the_page_sends(self):
         self.save('main.tex', 'One.\n', who='রবীন্দ্রনাথ Tagore')
         self.save('sec/intro.tex', 'Two.\n', who='Alan Turing')
         e = self.entries()
         self.assertEqual([x['authors'] for x in e], [['Alan Turing'], ['রবীন্দ্রনাথ Tagore'], []])
-        code, r, _ = self.get('/api/history')
+        code, r, _ = self.hget('/api/history')
         self.assertEqual(code, 200)
         self.assertEqual(r['authors'], ['রবীন্দ্রনাথ Tagore', 'Alan Turing'])
 
@@ -471,7 +518,7 @@ class HistoryApi(ServerCase):
         self.save('main.tex', 'Mine again.\n', who='Ada')
         e = self.entries()
         self.assertEqual([x['source'] for x in e[:3]], ['edit', 'outside', 'edit'])
-        code, c, _ = self.get(f"/api/history/changes?to={e[1]['id']}")
+        code, c, _ = self.hget('/api/history/changes', to=e[1]['id'])
         self.assertEqual(code, 200)
         self.assertEqual(runs_text(c['runs'], ('eq', 'add')), 'Theirs.\n')
 
@@ -511,26 +558,26 @@ class HistoryApi(ServerCase):
         self.save('main.tex', 'One.\n', who='Ada')
         one = self.entries()[0]['id']
         self.save('main.tex', 'Two.\n', who='Alan')
-        code, c, _ = self.get(f'/api/history/changes?to={one}&path=main.tex')
-        code, r, _ = self.post('/api/history/restore', {'path': 'main.tex', **c['restore']}, headers={'X-Author': 'Alan'})
+        code, c, _ = self.hget('/api/history/changes', to=one, path='main.tex')
+        code, r, _ = self.hpost('/api/history/restore', {'path': 'main.tex', **c['restore']}, headers={'X-Author': 'Alan'})
         self.assertEqual((code, r['changed'], r['created']), (200, True, False))
         self.assertEqual((self.root / 'main.tex').read_text(), 'One.\n')
         e = self.entries()[0]
         self.assertEqual((e['source'], e['authors'], e['restored']['entry']), ('restore', ['Alan'], one))
-        code, r, _ = self.post('/api/history/restore', {'path': 'main.tex', **c['restore']})
+        code, r, _ = self.hpost('/api/history/restore', {'path': 'main.tex', **c['restore']})
         self.assertEqual((code, r['changed']), (200, False))
 
     def test_restore_a_deleted_file_and_a_file_changed_outside_first(self):
         self.save('sec/intro.tex', 'Keep me.\n')
         self.post('/api/fs/delete', {'path': 'sec'})
         gone = self.entries()[0]['id']
-        code, c, _ = self.get(f'/api/history/changes?to={gone}')
+        code, c, _ = self.hget('/api/history/changes', to=gone)
         self.assertEqual((c['path'], c['exists']), ('sec/intro.tex', False))
-        code, r, _ = self.post('/api/history/restore', {'path': 'sec/intro.tex', **c['restore']})
+        code, r, _ = self.hpost('/api/history/restore', {'path': 'sec/intro.tex', **c['restore']})
         self.assertEqual((code, r['created']), (200, True))
         self.assertEqual((self.root / 'sec' / 'intro.tex').read_text(), 'Keep me.\n')
         write(self.root, {'sec/intro.tex': 'Changed outside.\n'})
-        self.post('/api/history/restore', {'path': 'sec/intro.tex', 'entry': gone, 'point': 'before'})
+        self.hpost('/api/history/restore', {'path': 'sec/intro.tex', 'entry': gone, 'point': 'before'})
         self.assertIn('outside', [x['source'] for x in self.entries()[:2]])   # what was there is kept
 
     def test_restore_refuses(self):
@@ -540,12 +587,12 @@ class HistoryApi(ServerCase):
                      {'path': 'main.tex', 'entry': one, 'name': '../../x.tex'}, {'path': 'main.tex'},
                      {'path': 'main.tex', 'entry': one, 'point': 'sideways'},
                      {'path': 'pic.png', 'entry': one}, {'path': 'nothere.tex', 'entry': one}):
-            code, r, _ = self.post('/api/history/restore', body)
+            code, r, _ = self.hpost('/api/history/restore', body)
             self.assertIn(code, (400, 403), (body, r))
-        code, r, _ = self.post('/api/history/restore', {'path': 'main.tex', 'entry': 'e-000000000000'})
+        code, r, _ = self.hpost('/api/history/restore', {'path': 'main.tex', 'entry': 'e-000000000000'})
         self.assertEqual(code, 400)
         write(self.root, {'main.tex': b'x' * (history.MAX_FILE + 1)})
-        code, r, _ = self.post('/api/history/restore', {'path': 'main.tex', 'entry': one})
+        code, r, _ = self.hpost('/api/history/restore', {'path': 'main.tex', 'entry': one})
         self.assertEqual(code, 400)
         self.assertIn('too large', r['error'])
         self.assertEqual((self.root / 'main.tex').stat().st_size, history.MAX_FILE + 1)
@@ -556,7 +603,7 @@ class HistoryApi(ServerCase):
         self.save('main.tex', 'Two.\n', who='Alan')   # (by the same person, it would join that entry)
         write(self.root, {'later.tex': 'Made later.\n'})
         self.post('/api/fs/delete', {'path': 'sec/intro.tex'})
-        code, r, _ = self.post('/api/history/restore-project', {'entry': point}, headers={'X-Author': 'Ada'})
+        code, r, _ = self.hpost('/api/history/restore-project', {'entry': point}, headers={'X-Author': 'Ada'})
         self.assertEqual((code, r), (200, {'changed': ['main.tex'], 'created': ['sec/intro.tex'],
                                            'deleted': ['later.tex'], 'kept': []}))
         self.assertEqual((self.root / 'main.tex').read_text(), 'One.\n')
@@ -566,9 +613,9 @@ class HistoryApi(ServerCase):
         self.assertEqual((e['source'], e['authors']), ('restore', ['Ada']))
         # Back to the start: the main document stays, even though history started without it... here it was there.
         start = self.entries()[-1]['id']
-        code, r, _ = self.post('/api/history/restore-project', {'entry': start})
+        code, r, _ = self.hpost('/api/history/restore-project', {'entry': start})
         self.assertEqual((self.root / 'main.tex').read_text(), self.files['main.tex'])
-        self.assertEqual(self.post('/api/history/restore-project', {'entry': 'nope'})[0], 400)
+        self.assertEqual(self.hpost('/api/history/restore-project', {'entry': 'nope'})[0], 400)
 
     def test_restore_the_project_keeps_the_main_document_and_files_it_cannot_have(self):
         write(self.root, {'big.tex': 'Small.\n'})
@@ -577,7 +624,7 @@ class HistoryApi(ServerCase):
         self.save('main.tex', 'Changed.\n')
         write(self.root, {'thesis.tex': '\\documentclass{book}\n'})
         server.MAIN = 'thesis.tex'
-        code, r, _ = self.post('/api/history/restore-project', {'entry': start})
+        code, r, _ = self.hpost('/api/history/restore-project', {'entry': start})
         self.assertEqual((code, r['changed'], r['kept']), (200, ['main.tex'], ['big.tex', 'thesis.tex']), r)
         self.assertTrue((self.root / 'thesis.tex').exists())
         self.assertEqual((self.root / 'big.tex').stat().st_size, history.MAX_FILE + 1)
@@ -585,23 +632,85 @@ class HistoryApi(ServerCase):
     def test_labels_and_bad_requests(self):
         self.save('main.tex', 'One.\n')
         one = self.entries()[0]['id']
-        code, r, _ = self.post('/api/history/label', {'entry': one, 'name': 'Sent'}, headers={'X-Author': 'Ada'})
+        code, r, _ = self.hpost('/api/history/label', {'entry': one, 'name': 'Sent'}, headers={'X-Author': 'Ada'})
         self.assertEqual((code, r['label']['name'], r['label']['author']), (200, 'Sent', 'Ada'))
-        code, r, _ = self.get('/api/history?labels=1')
+        code, r, _ = self.hget('/api/history', labels=1)
         self.assertEqual([e['id'] for e in r['entries']], [one])
-        self.assertEqual(self.post('/api/history/unlabel', {'id': r['entries'][0]['labels'][0]['id']})[0], 200)
-        self.assertEqual(self.post('/api/history/unlabel', {'id': 'l-000000000000'})[0], 400)
-        self.assertEqual(self.post('/api/history/label', {'entry': one, 'name': ''})[0], 400)
-        self.assertEqual(self.get('/api/history?limit=x')[0], 400)
-        self.assertEqual(self.get('/api/history?before=e-000000000000')[0], 400)
-        self.assertEqual(self.get(f'/api/history/changes?to={one}&path=../x.tex')[0], 400)
-        self.assertEqual(self.get('/api/history/changes')[0], 400)
+        self.assertEqual(self.hpost('/api/history/unlabel', {'id': r['entries'][0]['labels'][0]['id']})[0], 200)
+        self.assertEqual(self.hpost('/api/history/unlabel', {'id': 'l-000000000000'})[0], 400)
+        self.assertEqual(self.hpost('/api/history/label', {'entry': one, 'name': ''})[0], 400)
+        self.assertEqual(self.hget('/api/history', limit='x')[0], 400)
+        self.assertEqual(self.hget('/api/history', before='e-000000000000')[0], 400)
+        self.assertEqual(self.hget('/api/history/changes', to=one, path='../x.tex')[0], 400)
+        self.assertEqual(self.hget('/api/history/changes')[0], 400)
         self.assertEqual(self.request('POST', '/api/history/label', body=json.dumps({'entry': one, 'name': 'x'}),
                                       headers={'Content-Type': 'text/plain'})[0], 403)
 
+    def test_a_restore_brings_back_the_save_that_was_shown(self):
+        self.entries()
+        self.save('main.tex', 'A.\n', who='Ada')
+        shown = self.entries()[0]
+        code, c, _ = self.hget('/api/history/changes', **{'from': shown['id'], 'to': shown['last'], 'path': 'main.tex'})
+        self.save('main.tex', 'B.\n', who='Ada')   # soon after: the same entry of the list, which grows
+        self.assertEqual([(e['id'], e['saves']) for e in self.entries()[:1]], [(shown['id'], 2)])
+        code, r, _ = self.hpost('/api/history/restore', {'path': 'main.tex', **c['restore']})
+        self.assertEqual((code, r['changed']), (200, True))
+        self.assertEqual((self.root / 'main.tex').read_text(), 'A.\n')
+        self.save('main.tex', 'C.\n', who='Ada')
+        code, r, _ = self.hpost('/api/history/restore-project', {'entry': shown['last']})
+        self.assertEqual((code, r['changed']), (200, ['main.tex']))
+        self.assertEqual((self.root / 'main.tex').read_text(), 'A.\n')
+
+    def test_a_page_left_open_on_another_project_changes_neither(self):
+        self.save('main.tex', 'One.\n', who='Ada')
+        self.save('main.tex', 'Two.\n', who='Alan')
+        one = self.entries()[1]
+        code, c, _ = self.hget('/api/history/changes', to=one['last'], path='main.tex')
+        self.assertEqual(code, 200, c)
+        lb = self.hpost('/api/history/label', {'entry': one['last'], 'name': 'Sent'})[1]['label']
+        other = self.root.parent / 'other'
+        shutil.copytree(self.root, other)   # with its history, so the same versions are there
+        with patch.object(server, 'NO_INITIAL_COMPILE', True), patch.object(server, 'remember_project'):
+            server.activate_project(other)
+        logs = {root: (root / '.editor-history' / 'log.jsonl').read_bytes() for root in (self.root, other)}
+        for path, body in (('/api/history/restore', {'path': 'main.tex', **c['restore']}),
+                           ('/api/history/restore-project', {'entry': one['last']}),
+                           ('/api/history/label', {'entry': one['last'], 'name': 'Sent again'}),
+                           ('/api/history/unlabel', {'id': lb['id']})):
+            code, r, _ = self.hpost(path, body)
+            self.assertEqual((code, r.get('reload')), (409, True), path)
+        for path, q in (('/api/history', {}), ('/api/history/changes', {'to': one['last']})):
+            code, r, _ = self.hget(path, **q)
+            self.assertEqual((code, r.get('reload')), (409, True), path)
+        for root in (self.root, other):
+            self.assertEqual((root / 'main.tex').read_text(), 'Two.\n')
+            self.assertEqual((root / '.editor-history' / 'log.jsonl').read_bytes(), logs[root])
+
+    def test_kept_out_of_exports(self):
+        self.save('main.tex', 'One.\n')
+        self.assertTrue((self.root / '.editor-history' / 'log.jsonl').exists())
+        code, data, _ = self.get('/api/export')
+        self.assertEqual(code, 200)
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            self.assertEqual(sorted(z.namelist()), ['main.tex', 'sec/intro.tex'])
+
+
+class NoHistory(HistoryServerCase):
+    files = {'main.tex': 'Hello.\n'}
+
+    def test_started_with_no_history(self):
+        with patch.object(server, 'HISTORY', False):
+            code, f, _ = self.get('/api/file?path=main.tex')
+            self.assertEqual(self.post('/api/file', {'path': 'main.tex', 'content': 'Saved.\n', 'mtime': f['mtime']})[0], 200)
+            self.assertEqual(self.hget('/api/history')[:2], (200, {'off': True, 'root': str(self.root)}))
+            code, r, _ = self.hpost('/api/history/restore-project', {'entry': 'e-000000000000'})
+            self.assertEqual(code, 400)
+            self.assertIn('--no-history', r['error'])
+        self.assertFalse((self.root / '.editor-history').exists())
+
 
 @unittest.skipUnless(HAVE_GIT, 'git not installed')
-class GitPull(ServerCase):
+class GitPull(HistoryServerCase):
     files = {'main.tex': 'Hello.\n', 'other.tex': 'Other.\n'}
 
     def git(self, cwd, *args):
@@ -620,17 +729,17 @@ class GitPull(ServerCase):
             (mate / rel).write_text(text)
             self.git(mate, '-c', f'user.name={name}', '-c', 'user.email=x@y', 'commit', '-qam', name)
         self.git(mate, 'push', '-q')
-        self.get('/api/history')
+        self.hget('/api/history')
         with patch.dict(os.environ, {'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1'}):
             code, r, _ = self.post('/api/git/pull', {'mode': 'ff'})
         self.assertEqual(code, 200, r)
-        e = self.get('/api/history')[1]['entries'][0]
+        e = self.entries()[0]
         self.assertEqual((e['source'], sorted(e['authors'])), ('git', ['Grace Hopper', 'Katherine']))
-        code, c, _ = self.get(f"/api/history/changes?to={e['id']}&path=main.tex")
+        code, c, _ = self.hget('/api/history/changes', to=e['id'], path='main.tex')
         self.assertEqual(c['steps'][0]['authors'], ['Grace Hopper'])   # each file by those who changed it
 
 
-class WebDavSync(ServerCase):
+class WebDavSync(HistoryServerCase):
     files = {'main.tex': 'Hello.\n'}
 
     def setUp(self):
@@ -650,7 +759,7 @@ class WebDavSync(ServerCase):
         self.dav.write('new.tex', b'New.\n')
         code, r, _ = self.post('/api/webdav/sync')
         self.assertEqual(code, 200, r)
-        e = self.get('/api/history')[1]['entries'][0]
+        e = self.entries()[0]
         self.assertEqual((e['source'], e['authors'], [f['path'] for f in e['files']]), ('webdav', [], ['main.tex', 'new.tex']))
 
 

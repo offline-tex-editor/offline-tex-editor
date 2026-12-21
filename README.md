@@ -258,8 +258,9 @@ TeX installation, so reports are welcome.
 **History**
 - Every version of the project's text files is kept as you work: each save, a replace in all files, new, renamed and
   deleted files, restores, what a WebDAV sync or a git pull brought in, and changes made by other programs. Saves a
-  few minutes apart by the same person are one entry. The clock icon in the sidebar lists them, newest first, with
-  who made each change and when
+  few minutes apart by the same person are listed as one entry, but each save is kept on its own, so what you look
+  at and restore never changes under you when you save again. The clock icon in the sidebar lists them, newest
+  first, with who made each change and when
 - Click an entry to see its changes over the editor, or Shift+click a second one to see everything between the two:
   added text is highlighted and deleted text struck through, in the colour of the person who made it. Hover over a
   change to see who made it and when; buttons jump to the next change above or below
@@ -268,11 +269,13 @@ TeX installation, so reports are welcome.
   restores every file to that version (files made since then go to `build/.editor-trash/`; the main document is
   never deleted), compares it with now, and labels it, for example "Submitted to the journal"; the Labels tab lists
   only labelled versions
-- Your edits are signed with your name from the Review or History panel (the same name signs your comments), else
-  your git `user.name` (or your login name). What a git pull brings in is signed by the authors of its commits; WebDAV syncs and changes made by other
-  programs are marked as such
-- It is kept on your computer in `build/.editor-history/` (text files up to 4 MB), compressed, each version once,
-  and never uploaded or committed. Deleting `build/` deletes it
+- Your edits are signed with your name from the Review or History panel (the same name signs your comments and
+  suggestions; changing it turns suggesting mode off until it is set up for the new name), else your git `user.name`
+  (or your login name). What a git pull brings in is signed by the authors of its commits; WebDAV syncs and changes
+  made by other programs are marked as such
+- It is kept on your computer in `.editor-history/` at the project root (text files up to 4 MB), compressed, each
+  version once, so deleting `build/` keeps it. It is never committed, synced over WebDAV or exported. Start the
+  editor with `--no-history` to keep no history; delete `.editor-history/` to remove what was kept
 
 **Git and GitHub**
 - **Sync** in one click: pull, then push. When your branch and GitHub both have new commits, choose to rebase or
@@ -462,6 +465,7 @@ TeX installation, so reports are welcome.
 | `--log` | off | write what the editor prints to `editor.log` in its data folder instead of the terminal (what the shortcut does) |
 | `--shortcut` | | add the shortcut with the editor's icon (see [Start it like any other app](#start-it-like-any-other-app)), then exit |
 | `--no-initial-compile` | off | skip the compile at start-up |
+| `--no-history` | off | keep no [history](#features) of your files' versions (in `.editor-history/` of each project) |
 | `--grammar` | off | turn on the optional [grammar checker](#grammar-checker), installed separately; or **Check grammar on this computer** in the ⚙ menu |
 | `--ai` | on | enable [AI assistance](#ai-assistance) with local models or installed harnesses |
 | `--no-ai` | | disable AI assistance and provider configuration |

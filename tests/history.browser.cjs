@@ -1,6 +1,7 @@
 // Optional Playwright test of the History panel against a temporary project: edits by two people and one outside the
 // editor, the list, the changes view (colours, hover notes, "more changes" buttons, ranges), labels, restoring a
-// file, a deleted file and the whole project. With SCREENS_DIR set, screenshots are saved there.
+// file, a deleted file and the whole project, a version shown while more saves join its entry, changing the name
+// while suggesting, and a tab left open on another project. With SCREENS_DIR set, screenshots are saved there.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -17,9 +18,13 @@ const { chromium } = require('playwright');
   fs.mkdirSync(path.join(root, 'sections'));
   fs.writeFileSync(path.join(root, 'sections', 'intro.tex'), '\\section{Introduction}\nWe study bug reports.\n');
   const port = process.env.HISTORY_TEST_PORT || '8993', url = `http://127.0.0.1:${port}`;
+  // A home of its own, so opening another project leaves the list of recent projects alone.
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ote-history-home-'));
   const server = spawn('python3', ['-m', 'offline_tex_editor', '--root', root, '--port', port, '--no-initial-compile'],
     { cwd: path.resolve(__dirname, '..'), stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1' } });
+      env: { ...process.env, GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1', HOME: home, USERPROFILE: home,
+             XDG_DATA_HOME: path.join(home, 'data'), XDG_CONFIG_HOME: path.join(home, 'config'),
+             LOCALAPPDATA: path.join(home, 'data') } });
   let output = '', browser;
   server.stdout.on('data', d => { output += d; }); server.stderr.on('data', d => { output += d; });
   const pause = (ms = 50) => new Promise(resolve => setTimeout(resolve, ms));
@@ -262,12 +267,86 @@ const { chromium } = require('playwright');
     await wait(() => !document.querySelector('#hvTip').hidden);
     await shot('07-dark.png');
 
+    // What is shown is what Restore brings back, even when a save joins that entry meanwhile, and when Restore first
+    // saves an edit that was not saved yet.
+    await page.keyboard.press('Escape');
+    await wait(() => document.querySelector('#historyView').hidden);
+    await page.locator('#sideTabs [data-tab="files"]').click();
+    await edit('sections/intro.tex', [{ line: 1, ch: -1, text: ' Version A.' }]);
+    const versionA = fs.readFileSync(path.join(root, 'sections', 'intro.tex'), 'utf8');
+    await page.locator('#sideTabs [data-tab="history"]').click();
+    await wait(() => /Edited sections\/intro\.tex.*Alan Turing/.test(document.querySelector('#histList .he').textContent));
+    const shownId = await entries().first().getAttribute('data-id');
+    await entries().first().click();
+    await wait(() => [...document.querySelectorAll('#hvBody .hx-add')].some(e => /Version A/.test(e.textContent)));
+    const typeAtEnd = text => page.evaluate(async text => {
+      const { app } = await import('/static/util.js');
+      app.cm.replaceRange(text, { line: 1, ch: app.cm.getLine(1).length });
+    }, text);
+    await typeAtEnd(' Version B.');
+    await page.evaluate(() => { document.querySelector('#histList .he').dataset.old = '1'; });
+    await page.evaluate(async () => (await import('/static/util.js')).app.save('sections/intro.tex', { compile: false }));
+    await wait(async () => {   // the save joined the entry shown…
+      const { api, project } = await import('/static/util.js');
+      const r = await api('/api/history?' + new URLSearchParams({ root: project.root, limit: 1 }));
+      return r.entries[0].saves === 2;
+    });
+    await wait(() => !document.querySelector('#histList .he').dataset.old);   // …and the list was read again
+    await pause(300);
+    assert.equal(await entries().first().getAttribute('data-id'), shownId);
+    assert.equal(await page.locator('#histList .he.on').getAttribute('data-id'), shownId);
+    assert.equal(await page.locator('#hvBody .CodeMirror-line', { hasText: 'Version B' }).count(), 0);   // still version A
+    await typeAtEnd(' Version C.');   // not saved: Restore saves it first, and it joins the entry too
+    await page.locator('#hvRestore').click(); await page.locator('#hvRestore').click();
+    await wait(() => /^restored sections\/intro\.tex to the version of /.test(document.querySelector('#status').textContent));
+    assert.equal(fs.readFileSync(path.join(root, 'sections', 'intro.tex'), 'utf8'), versionA);
+    await wait(() => /Restored to the version of/.test(document.querySelector('#histList .he').textContent));
+
+    // A new name while suggesting turns suggesting mode off, as it does in the Review panel: the next edits are not
+    // marked as suggestions by the old name.
+    await page.locator('#sideTabs [data-tab="review"]').click();
+    await page.getByLabel('Suggest changes').check();
+    await wait(() => !document.querySelector('#suggestSetup').hidden);
+    await page.locator('#suggestSetup button', { hasText: 'Add and turn on' }).click();
+    await wait(() => !document.querySelector('#suggestPill').hidden);
+    assert.match(fs.readFileSync(path.join(root, 'main.tex'), 'utf8'), /\\definechangesauthor\[name=\{Alan Turing\}\]\{AT\}/);
+    await setName('Grace Hopper');
+    await wait(() => document.querySelector('#suggestPill').hidden && !document.querySelector('#suggestToggle').checked);
+    assert.match(await page.locator('#reviewNote').textContent(), /Your name changed/);
+    await page.locator('#sideTabs [data-tab="files"]').click();
+    await edit('main.tex', [{ line: 4, ch: -1, text: ' Grace wrote this.' }]);
+    const byGrace = fs.readFileSync(path.join(root, 'main.tex'), 'utf8');
+    assert.match(byGrace, / Grace wrote this\./);
+    assert.doesNotMatch(byGrace, /\\added/);
+    await page.locator('#sideTabs [data-tab="history"]').click();
+    await wait(() => /Edited main\.tex.*Grace Hopper/.test(document.querySelector('#histList .he').textContent));
+
     // After a reload, the name is still the one in both panels.
     await page.reload();
     await wait(async () => (await import('/static/util.js')).state.current === 'main.tex');
-    assert.equal(await page.locator('#reviewName').inputValue(), 'Alan Turing');
+    assert.equal(await page.locator('#reviewName').inputValue(), 'Grace Hopper');
     await page.locator('#sideTabs [data-tab="history"]').click();
-    await wait(() => /recorded as Alan Turing/.test(document.querySelector('#histWho').textContent));
+    await wait(() => /recorded as Grace Hopper/.test(document.querySelector('#histWho').textContent));
+
+    // A tab left open after another one opened a different project: History says so, and restores nothing in either.
+    const other = fs.mkdtempSync(path.join(os.tmpdir(), 'ote-history-other-'));
+    fs.cpSync(root, other, { recursive: true });   // with its history, so the same versions are there
+    await wait(() => document.querySelectorAll('#histList .he').length > 2);
+    await entries().nth(2).click();
+    await wait(() => !document.querySelector('#historyView').hidden && !document.querySelector('#hvRestore').hidden);
+    const texts2 = () => [root, other].map(r => fs.readFileSync(path.join(r, 'sections', 'intro.tex'), 'utf8'));
+    const before = texts2();
+    const switched = await page.request.post(url + '/api/project/folder', { data: { path: other } });
+    assert.equal(switched.status(), 200, await switched.text());
+    await page.locator('#hvRestore').click(); await page.locator('#hvRestore').click();
+    await wait(() => /shows another project/.test(document.querySelector('#histList').textContent));
+    assert.ok(await page.locator('#historyView').isHidden());
+    assert.ok(await page.locator('#histWho').isHidden());
+    assert.deepEqual(texts2(), before);
+    await page.locator('#histRefresh').click();   // also when the list is read again
+    await wait(() => /shows another project/.test(document.querySelector('#histList').textContent));
+    assert.equal(await page.locator('#histList button', { hasText: 'Reload' }).count(), 1);
+    fs.rmSync(other, { recursive: true, force: true });
 
     assert.deepEqual(errors, []);
     assert.deepEqual(external, []);
@@ -279,5 +358,6 @@ const { chromium } = require('playwright');
     await browser?.close();
     server.kill();
     fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true });
   }
 })().catch(e => { console.error(e); process.exit(1); });
