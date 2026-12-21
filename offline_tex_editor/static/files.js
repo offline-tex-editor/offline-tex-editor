@@ -325,7 +325,7 @@ app.cm.on('paste', (cm, e) => {
   const text = d.getData('text/plain'), html = d.getData('text/html');
   // Parsed apart from the page (DOMParser), so the copied HTML runs nothing and loads nothing.
   const rows = text && /<table[\s>]/i.test(html) ? tableRows(text, tableShape(new DOMParser().parseFromString(html, 'text/html'))) : null;
-  if (rows) { e.preventDefault(); pasteTable(cm, text, rows); return; }
+  if (rows && !app.suggesting?.()) { e.preventDefault(); pasteTable(cm, text, rows); return; }   // a table cannot be a suggestion
   // Copied text often comes with a picture of itself (from word processors and web pages); then paste the text.
   if (text) return;
   const files = [...d.files].filter(f => f.type === 'image/png' || f.type === 'image/jpeg');

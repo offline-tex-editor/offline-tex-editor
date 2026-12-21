@@ -496,3 +496,32 @@ button.rvIcon.armed { color: var(--panel); background: var(--err); border-color:
              box-shadow: 0 1px 3px rgba(0, 0, 0, .2); cursor: pointer; }
 .rvPdfMark:hover { border-color: var(--warn); }
 .rvPdfMark .ic { width: 14px; height: 14px; }
+/* Suggesting mode: the switch beside the tabs, and suggested changes in the editor and the Review panel */
+#tabsBar { display: flex; align-items: stretch; background: var(--bg); border-bottom: 1px solid var(--line); }
+#tabsBar #tabs { flex: 1; min-width: 0; border-bottom: 0; }
+#suggestPill { flex: none; display: inline-flex; align-items: center; gap: 5px; margin: 3px 6px; padding: 1px 10px;
+               border-radius: 12px; font-size: 12px; font-weight: 600; color: var(--info);
+               border-color: color-mix(in srgb, var(--info) 55%, var(--line)); background: color-mix(in srgb, var(--info) 10%, var(--panel)); }
+#suggestPill[hidden] { display: none; }
+#suggestPill .ic { width: 13px; height: 13px; }
+#editorWrap.suggesting .CodeMirror-gutters { box-shadow: inset 3px 0 0 var(--info); }
+.cm-chg-add { background: color-mix(in srgb, var(--ins) 14%, transparent); text-decoration: underline;
+              text-decoration-color: color-mix(in srgb, var(--ins) 70%, transparent); }
+.cm-chg-del { background: color-mix(in srgb, var(--rem) 12%, transparent); text-decoration: line-through;
+              text-decoration-color: var(--rem); }
+.cm-chg-cmd { opacity: .45; }
+#reviewPane > .chk { font-size: 12.5px; }
+#changesList:empty { display: none; }
+.chgHead { margin: 2px 10px 0; font-size: 12px; font-weight: 650; }
+/* the file name keeps its line; the buttons go below it when it is long */
+.chgFile { flex-wrap: wrap; gap: 0 4px; }
+.chgFile span { flex: 1 1 auto; max-width: 100%; overflow-wrap: break-word; }
+.chgFile button { margin-left: auto; }
+.chgFile button + button { margin-left: 0; }
+.rvThread.chg .rvHead { align-items: center; }
+.rvThread.chg .rvCardWho b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rvThread.chg .rvMeta { flex-wrap: wrap; }
+.rvThread.chg .rvMeta .rvWhere { margin: 0; }
+.chgText { margin-top: 4px; font: 12px/1.4 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.chgText ins { color: var(--ins); text-decoration-color: color-mix(in srgb, var(--ins) 60%, transparent); }
+.chgText del { color: var(--rem); }

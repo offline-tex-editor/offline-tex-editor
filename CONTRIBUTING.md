@@ -83,6 +83,18 @@ be saved in another tab, or that belongs to a project which is no longer open, k
 review comment or reply typed but not sent, and every tab shows that it has stopped. It requires Playwright and
 Chromium; set `LAUNCH_TEST_PORT` to change its first port (9021 by default; it uses the next two too).
 
+`node tests/suggest.browser.cjs` checks suggesting mode: turning it on (the package and author added to the main
+file), typing, Backspace, Delete and replacing marked as you type, undo, LaTeX typed in a suggestion, refused edits
+and their reasons, the card at a change, accepting and rejecting from the card and the panel, comments beside it, the
+result compiling twice, `.bib` files and Replace all refused, and the mode kept after a reload. It requires
+Playwright, Chromium and `latexmk`; set `SUGGEST_TEST_PORT` to change its test port (9007 by default).
+
+`node tests/team.browser.cjs` runs two editors, each on its own copy of the example project, that sync through the
+in-memory WebDAV server of `tests/test_webdav.py`: both start suggesting at the same time and their author lines are
+merged, a suggestion and a comment arrive in the other editor (marked, listed and accepted there), the result
+compiles, and a conflict in the text is resolved with suggesting still on. It requires Playwright, Chromium and
+`latexmk`; set `TEAM_TEST_PORT` to change its first port (9019 by default; it uses the next one too).
+
 `node tests/submitcheck.browser.cjs` checks the Download panel's checks before submitting on a document with an
 undefined reference and citation, a wide line, a TODO, an author in the PDF properties, acknowledgements, a
 self-citation and a GitHub link: each is listed and opens its line, page-limit and double-blind findings are marked

@@ -225,6 +225,8 @@ function apply() {
   if (!canApply()) { message('The source changed or another file is open. Generate a new suggestion before applying.'); return; }
   const p = proposal;
   const replacement = $('aiOutput').value;
+  const refused = app.suggestRefusal?.(p.doc, p.from, p.to, replacement);   // in suggesting mode
+  if (refused) { message(refused); return; }
   resetReview();
   p.doc.changeGeneration(); // keep the proposal apart from preceding typing in undo history
   p.doc.replaceRange(replacement, p.from, p.to, '+ai');

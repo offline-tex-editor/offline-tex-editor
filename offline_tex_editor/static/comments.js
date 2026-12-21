@@ -33,7 +33,7 @@ const short = s => s.length > 160 ? s.slice(0, 160) + '…' : s;
 const note = text => { $('reviewNote').textContent = text || ''; };
 
 // A round badge with the first letter of a name, in a colour that is always the same for that name.
-function avatar(name) {
+export function avatar(name) {
   const hue = [...name].reduce((h, c) => (h * 31 + c.codePointAt(0)) % 360, 7);
   return el('span', { className: 'rvAvatar', ariaHidden: 'true', style: `--h:${hue}` }, ([...name.trim()][0] || '?').toUpperCase());
 }
@@ -430,9 +430,14 @@ function threadCard(t, where) {
     replyBox(t));
 }
 
+// The Review tab's count: open threads and suggested changes.
+function badge() {
+  const n = threads.filter(t => !t.resolved).length + (app.changeCount?.() || 0);
+  $('reviewBadge').textContent = n ? String(n) : '';
+}
+
 async function render() {
-  const open = threads.filter(t => !t.resolved).length;
-  $('reviewBadge').textContent = open ? String(open) : '';
+  badge();
   $('reviewName').placeholder = gitName || 'Your name';
   $('reviewAdd').disabled = stale;
   if (stale) {
@@ -503,4 +508,5 @@ $('reviewName').value = store.get('reviewName', '');
 $('reviewName').oninput = () => store.set('reviewName', $('reviewName').value.trim());
 cm.addKeyMap({ 'Ctrl-Alt-M': startComment, 'Cmd-Alt-M': startComment });
 
-Object.assign(app, { refreshComments, reviewSaved, markComments: markAll, startComment, unsentComments });
+Object.assign(app, { refreshComments, reviewSaved, markComments: markAll, startComment, unsentComments, reviewBadge: badge,
+                     reviewerName: myName });

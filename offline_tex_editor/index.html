@@ -179,9 +179,11 @@
         <select id="reviewFilter" aria-label="Show"><option value="open">Open</option><option value="resolved">Resolved</option><option value="all">All</option></select></div>
       <button id="reviewAdd" class="primary" title="Comment on the selected text, or on the line of the cursor (Ctrl/Cmd+Alt+M)">Comment on selection</button>
       <label class="field">Your name <input id="reviewName" autocomplete="name" spellcheck="false"></label>
+      <label class="chk" title="While this is on, your edits to .tex files are written as suggestions (the LaTeX changes package) that others accept or reject"><input type="checkbox" id="suggestToggle"> Suggest changes</label>
+      <div id="suggestSetup" class="rvThread" hidden></div>
       <div id="reviewDraft" class="rvThread" hidden></div>
       <div class="note" id="reviewNote" role="status" aria-live="polite"></div>
-      <div class="scroll" id="reviewList"></div>
+      <div class="scroll"><div id="changesList"></div><div id="reviewList"></div></div>
     </div>
     <div id="aiPane" class="pane" role="tabpanel" aria-label="AI" hidden>
       <div class="paneHead"><h2>AI assistant</h2></div>
@@ -255,7 +257,8 @@
     </div>
     <div id="workPanes">
       <section id="editorWrap" aria-label="Editor">
-        <div id="tabs" role="tablist" aria-label="Open files"></div>
+        <div id="tabsBar"><div id="tabs" role="tablist" aria-label="Open files"></div>
+          <button id="suggestPill" hidden title="Suggesting mode is on: your edits are marked as suggestions. Click to turn it off."><svg class="ic"><use href="#i-pencil"/></svg>Suggesting</button></div>
         <div id="aiInlineReview" role="region" aria-label="Review AI suggestion" hidden>
           <div class="row">
             <strong>AI suggestion</strong><span id="aiDiffCount"></span><span class="spacer"></span>

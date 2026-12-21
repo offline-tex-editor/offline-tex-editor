@@ -311,6 +311,27 @@ TeX installation, so reports are welcome.
   `build/.editor-trash/`. The folder is not shown in the file list, and the downloaded .zip files leave it out.
   WebDAV syncs only the comments' own files from it: anything else put in `.comments/` stays on that computer
 
+**Suggesting changes (tracked changes)**
+- Tick **Suggest changes** in the Review panel, and your edits to `.tex` files become suggestions that co-authors
+  accept or reject: typing is marked as added, deleting as deleted, and typing over a selection as replaced. They are
+  written with the LaTeX `changes` package (`\added`, `\deleted`, `\replaced`), so the compiled PDF shows them too and
+  they travel with the text through git and WebDAV
+- The first time, the editor asks to add `\usepackage{changes}` and a `\definechangesauthor` line with your name to
+  the main file's preamble. A **Suggesting** switch beside the file tabs shows that the mode is on; click it to turn
+  it off
+- Edit as usual: Backspace and Delete keep growing the same deletion, typing on continues your addition, and your own
+  suggested text can be changed freely. Where the markup would break the build (inside a `\label` or `\cite`, an
+  optional argument, `\verb`, after `^` or `_`, in the preamble, or in someone else's suggestion), the edit is refused
+  and the status line says why. Replace all in all files is refused too, since it writes the files directly
+- Suggestions are coloured in the editor. Click one to accept (✓) or reject (✕) it there; the Review panel lists them
+  all by file, with **Accept all** and **Reject all** for each file. Accepting and rejecting edit the open file: save
+  to keep the result, or press Ctrl/Cmd+Z to undo it
+- In a team, suggestions sync like any other edit. Two people who start suggesting before they sync both add their
+  author line; a WebDAV sync, or a pull in the Git panel, keeps both lines instead of reporting a conflict. When a
+  sync does stop with a conflict in the text, your edits in the conflict (`<<<<<<<` … `>>>>>>>`) are not marked, so you
+  can keep the right side with suggesting still on
+- `\usepackage[final]{changes}` hides the marks in the PDF, for example for a submission
+
 ## What's new
 
 ### 0.5.0 (2026-12-10)
