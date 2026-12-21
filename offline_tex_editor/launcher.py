@@ -464,5 +464,8 @@ def shell_escape_allowed(root):
 def allow_shell_escape(root, on):
     root = str(Path(root).resolve())
     with preferences_lock:   # from reading the list to writing it, or a change made meanwhile would be lost
-        roots = [r for r in shell_escape_projects() if r != root]
+        projects = shell_escape_projects()
+        if not on and root not in projects:
+            return   # a new project normally has no saved permission to remove
+        roots = [r for r in projects if r != root]
         save_preferences(shell_escape_projects=roots + [root] if on else roots)

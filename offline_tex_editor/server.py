@@ -53,8 +53,6 @@ PAGE_CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inl
             "font-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; "
             "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 RAW_CSP = "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox; frame-ancestors 'none'"
-# Long log lines, so file names and messages are not wrapped at 79 characters (TeX Live reads these from the env).
-TEX_ENV = dict(os.environ, max_print_line='1000', error_line='254', half_error_line='238')
 
 ROOT = None
 MAIN = 'main.tex'
@@ -248,12 +246,18 @@ def mirror_dirs():
             (ROOT / 'build' / p.parent.relative_to(base)).mkdir(parents=True, exist_ok=True)
 
 
+def tex_env():
+    # Startup and "Check again" can both add TeX to PATH. Take the current environment on each launch, with
+    # long log lines so TeX Live does not wrap file names and messages at 79 characters.
+    return dict(os.environ, max_print_line='1000', error_line='254', half_error_line='238')
+
+
 def run_latexmk(cmd):
     """(exit code, output, why it ended early: None, 'timeout', 'stopped' or 'missing')."""
     group = {'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == 'nt' else {'start_new_session': True}
     try:
         proc = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                encoding='utf-8', errors='replace', env=TEX_ENV, **group)
+                                encoding='utf-8', errors='replace', env=tex_env(), **group)
     except FileNotFoundError:
         return -1, 'latexmk not found on PATH. Install a TeX distribution that includes it (TeX Live does).', 'missing'
     proc_state['proc'] = proc
@@ -633,7 +637,7 @@ def changes_pdf(rev):
                    '-f', '-interaction=nonstopmode', '-file-line-error', f'-outdir={rel}', f'-jobname={job}',
                    *(['-shell-escape'] if SHELL_ESCAPE else []), f'{rel}/{job}.tex']
             proc = subprocess.Popen(cmd, cwd=main_dir(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                    env=TEX_ENV, **group)
+                                    env=tex_env(), **group)
         try:
             proc.wait(TIMEOUT)
         except subprocess.TimeoutExpired:
@@ -1075,8 +1079,6 @@ def unique_project_dir(name):
     candidate, n = base / stem, 2
     while candidate.exists():
         candidate, n = base / f'{stem}-{n}', n + 1
-    if launcher.shell_escape_allowed(candidate):   # for a project deleted since: this one was never allowed it
-        launcher.allow_shell_escape(candidate, False)
     return candidate
 
 
@@ -1239,6 +1241,7 @@ def unpack_project_zip(name, encoded):
     if len(data) > MAX_PROJECT_ZIP:
         raise UserError('ZIP file is too large (maximum 46 MB)')
     dest = unique_project_dir(name)
+    launcher.allow_shell_escape(dest, False)
     dest.mkdir()
     total = 0
     count = 0
@@ -1308,6 +1311,7 @@ def project_github(b):
         raise UserError('enter a GitHub HTTPS repository address, such as https://github.com/owner/repository')
     name = project_dir_name(parsed.path.rstrip('/').split('/')[-1])
     dest = unique_project_dir(name)
+    launcher.allow_shell_escape(dest, False)
     command = ['git']
     if b.get('use_gh_auth'):
         if not shutil.which('gh'):

@@ -169,6 +169,17 @@ class FindingTeX(unittest.TestCase):
             self.assertEqual(env['PATH'], f'{tex}{os.pathsep}{self.empty}')
             self.assertEqual(launcher.add_tex_to_path(None, env, [str(tex)]), [])   # found now: nothing to add
 
+    def test_compiler_uses_path_after_check_again(self):
+        tex = self.tools(self.base / 'texlive/bin')
+        with patch.dict(os.environ, PATH=str(self.empty)), patch.object(launcher, 'registry_path', return_value=[]), \
+                patch.object(launcher, 'tex_folders', return_value=[str(tex)]), patch.object(subprocess, 'Popen') as start:
+            self.assertTrue(launcher.tex_status()['ready'])
+            start.return_value.communicate.return_value = ('', None)
+            server.run_latexmk(['latexmk'])
+            env = start.call_args.kwargs['env']
+            self.assertEqual(env['PATH'], f'{tex}{os.pathsep}{self.empty}')
+            self.assertEqual(env['max_print_line'], '1000')
+
     def test_latexmk_without_tex_on_the_path(self):
         """latexmk from the system's package manager, and TeX Live from its own installer, which is not on the PATH."""
         system = self.tools(self.base / 'usr', ['latexmk'])
@@ -633,6 +644,23 @@ class Switches(ServerCase):
         self.assertEqual(Path(data['root']), first)
         self.assertFalse(server.SHELL_ESCAPE)
         self.assertEqual(launcher.shell_escape_projects(), [])
+
+    def test_new_with_explicit_root_clears_only_the_reused_folders_permission(self):
+        other = self.another_project()
+        launcher.allow_shell_escape(other, True)
+        self.switch(True)
+        args = ['--new', 'article', '--root', str(self.root)]
+        with patch.object(server, 'run_editor') as run, patch('builtins.print'):
+            with self.assertRaises(SystemExit):  # an existing project cannot be overwritten
+                server.main(args)
+            run.assert_not_called()
+            self.assertTrue(launcher.shell_escape_allowed(self.root))
+            shutil.rmtree(self.root)
+            server.main(args)
+            run.assert_called_once()
+        server.configure(self.root)
+        self.assertFalse(server.SHELL_ESCAPE)
+        self.assertEqual(launcher.shell_escape_projects(), [str(other)])
 
     def test_the_warning_says_what_turned_shell_escape_on(self):
         self.switch(True)
