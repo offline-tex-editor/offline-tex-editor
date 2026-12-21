@@ -163,6 +163,7 @@ async function renderPdf(width, renderZoom) {
       }
     old?.tasks.forEach(t => t?.cancel());
     box.replaceChildren(frag); view = v;
+    app.onPdfShown?.();
     renderedWidth = width; renderedZoom = renderZoom;
     wrap.scrollTop = keepTop * wrap.scrollHeight;
     $('pageCount').textContent = doc.numPages; updatePageNum();
@@ -517,4 +518,7 @@ $('findPrev').onclick = () => gotoMatch(find.cur - 1);
 $('findClose').onclick = closeFind;
 $('findBtn').onclick = openFind;
 
-Object.assign(app, { refitNow, loadPdf, resetPdf, renderPdfPage, syncToPdf, openFind, refitPdf, pdfFacts });
+// The pages on screen and their scales (PDF points to pixels), or null before there is a PDF.
+export const pdfPages = () => view && { els: view.els, scales: view.scales };
+
+Object.assign(app, { refitNow, loadPdf, resetPdf, renderPdfPage, syncToPdf, openFind, refitPdf, pdfFacts, pdfPages });

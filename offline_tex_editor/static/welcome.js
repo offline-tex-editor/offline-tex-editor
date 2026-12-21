@@ -1,4 +1,6 @@
 import { applyTheme } from './themes.js';
+import { quitEditor, stillRunning } from './quit.js';
+import { texSetup } from './setup.js';
 
 const $ = id => document.getElementById(id);
 let busy = false;
@@ -239,3 +241,11 @@ fetch('/api/project/recent').then(response => response.json()).then(({ projects 
     $('recentProjects').append(button);
   }
 }).catch(() => { $('recentEmpty').querySelector('p').textContent = 'Recent projects could not be loaded.'; });
+
+texSetup($('texSetup'));
+
+// Saves the files of the editor's other tabs first; a file that cannot be saved keeps the editor running.
+$('quitBtn').onclick = async () => {
+  const why = await quitEditor();
+  if (why) showMessage(stillRunning(why), true);
+};

@@ -427,7 +427,7 @@ class HistoryApi(ServerCase):
 
     def setUp(self):
         super().setUp()
-        server._default_author.clear()
+        server._fallback_author.clear()
 
     def save(self, rel, text, who=None):
         code, f, _ = self.get('/api/file?path=' + quote(rel))
@@ -458,7 +458,7 @@ class HistoryApi(ServerCase):
         if HAVE_GIT:
             subprocess.run(['git', 'init', '-q'], cwd=self.root, check=True, env=GIT_ENV)
             subprocess.run(['git', 'config', 'user.name', 'Git Name'], cwd=self.root, check=True, env=GIT_ENV)
-            server._default_author.clear()
+            server._fallback_author.clear()
             with patch.dict(os.environ, {'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1'}):
                 self.save('sec/intro.tex', 'Two.\n')
             self.assertEqual(self.entries()[0]['authors'], ['Git Name'])

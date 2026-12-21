@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3f8c64"/>
+      <stop offset="1" stop-color="#245a3f"/>
+    </linearGradient>
+    <linearGradient id="page" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#eef3ef"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#0b2417" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+  <rect x="16" y="16" width="480" height="480" rx="108" fill="url(#tile)"/>
+  <g filter="url(#shadow)">
+    <path d="M140 84h164l76 76v268a12 12 0 0 1-12 12H140a12 12 0 0 1-12-12V96a12 12 0 0 1 12-12z" fill="url(#page)"/>
+  </g>
+  <path d="M304 84v64a12 12 0 0 0 12 12h64z" fill="#cfe0d5"/>
+  <path d="M176 196h96" stroke="#2f6f4f" stroke-width="22" stroke-linecap="round"/>
+  <path d="M176 254h152M176 304h152M176 354h96" stroke="#1d2433" stroke-width="16" stroke-linecap="round" opacity="0.78"/>
+  <g transform="rotate(45 356 356)">
+    <rect x="330" y="236" width="52" height="150" rx="8" fill="#f2b33d"/>
+    <rect x="330" y="236" width="52" height="26" rx="8" fill="#e46f61"/>
+    <rect x="330" y="258" width="52" height="12" fill="#d9dee3"/>
+    <path d="M330 386h52l-26 46z" fill="#f6dcae"/>
+    <path d="M347 416h18l-9 16z" fill="#1d2433"/>
+  </g>
+</svg>

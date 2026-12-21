@@ -83,7 +83,7 @@ async function gitOp(op, body) {
   const r = await post('/api/git/' + op, body);
   if (!r.ok) { gitOut(r.error, 'err'); return gitRefresh(false); }
   renderGit(r);
-  if (op === 'continue' || op === 'abort') { gitOut(r.output || (op === 'abort' ? 'Aborted.' : 'Done.'), 'ok'); await app.reloadClean(); gitRefresh(false); }
+  if (op === 'continue' || op === 'abort') { gitOut(r.output || (op === 'abort' ? 'Aborted.' : 'Done.'), 'ok'); await app.reloadClean(); gitRefresh(false); app.filesChanged?.(); }
   app.closeDiff();
 }
 

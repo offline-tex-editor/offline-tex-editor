@@ -61,6 +61,28 @@ set `DOWNLOAD_TEST_PORT` to change its test port (8991 by default).
 With the optional companion installed or in a neighboring checkout, set `DOWNLOAD_TEST_GRAMMAR=1` to check
 grammar suggestions and downloads together.
 
+`node tests/comments.browser.cjs` checks review comments: commenting on a selection with Ctrl+Alt+M, replies, the
+underline following edits and the anchor saved, the cursor picking out its thread, resolving and the filter, a
+teammate's comment arriving as files, a file loaded again from disk, a page showing another project being refused,
+and deleting. It requires Playwright and Chromium; set `COMMENTS_TEST_PORT` to change its test port (9003 by default).
+
+`node tests/pdfcomments.browser.cjs` compiles the example, with pages added, and comments on text selected in the
+PDF: the comment lands on the same words in the source (also in an `\input` file, and when the source writes them
+differently), or on the whole line, said so, when the source does not have them; margin markers open the thread at
+its text, double-click SyncTeX still works, and markers follow a new compile, resolving, wider pages, and a page
+being unloaded and drawn again.
+It requires Playwright, Chromium, `latexmk` and `synctex`; set `PDF_COMMENTS_TEST_PORT` to change its test port (9005
+by default).
+
+`node tests/launch.browser.cjs` checks using the editor without a terminal: the card that explains how to install
+TeX when it is missing (and **Check again** finding it), the ⚙ menu's switches for shell escape (refused in a tab
+whose project is no longer open) and grammar checking (the grammar part only when the checker is installed or checked
+out next to the editor), and **Quit** on the start page and in the editor, with the editor open in several tabs: every
+tab's unsaved files are saved first (a slow save is waited for, and no tab takes edits meanwhile), a file that cannot
+be saved in another tab, or that belongs to a project which is no longer open, keeps the editor running, as does a
+review comment or reply typed but not sent, and every tab shows that it has stopped. It requires Playwright and
+Chromium; set `LAUNCH_TEST_PORT` to change its first port (9021 by default; it uses the next two too).
+
 `node tests/submitcheck.browser.cjs` checks the Download panel's checks before submitting on a document with an
 undefined reference and citation, a wide line, a TODO, an author in the PDF properties, acknowledgements, a
 self-citation and a GitHub link: each is listed and opens its line, page-limit and double-blind findings are marked

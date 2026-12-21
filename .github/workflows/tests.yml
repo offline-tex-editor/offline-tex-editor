@@ -86,3 +86,25 @@ jobs:
           python-version: '3.13'
       - name: Python tests (TeX tests are skipped without a TeX distribution)
         run: python -m unittest discover -s tests -v
+
+  shortcut:
+    # On a real Windows, macOS and Linux: make the shortcut of the installed editor, open it the way a click does, and
+    # check that the editor starts with no terminal (one editor, also when opened twice at once), that opening it again
+    # reuses it, that it writes editor.log and that Quit stops it (tests/shortcut_check.py).
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install the editor
+        run: python -m pip install .
+      - name: Make the shortcut, open it twice, quit
+        # outside the checkout, so that only the installed editor is found
+        working-directory: ${{ runner.temp }}
+        run: python "${{ github.workspace }}/tests/shortcut_check.py"

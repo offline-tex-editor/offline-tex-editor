@@ -69,6 +69,30 @@ On Windows, run `.\start.cmd` instead of `./start.sh`. Both take the same [optio
 `offline-tex-editor` command. To update later, run `git pull` in the clone. To get the `offline-tex-editor`
 command from the clone instead, run `pip install .` in it.
 
+### Start it like any other app
+
+After installing, run this once:
+
+```bash
+offline-tex-editor --shortcut
+```
+
+It adds Offline TeX Editor, with its icon, to the applications menu (Linux), the Start menu (Windows) or the
+Applications folder in your home folder (macOS), and to the desktop. Opening it starts the editor in the background
+and opens it in your browser, with no terminal; opening it again while it runs (or twice at once) opens the browser
+on the running editor. That is your own editor: another user of the computer gets one of their own. Stop it with
+**Quit**, at the top of the start page or in the ⚙ menu. Quit first saves your files, also those open in the editor's
+other tabs; if one of them cannot be saved, or a review comment or reply is typed but not sent yet, the editor keeps
+running and says which. A sync, push or other request that is still running when you quit is finished first.
+Started from the shortcut, what the editor would print in a terminal goes to `editor.log` in its data folder
+(`~/.local/share/offline-tex-editor` on Linux, `~/Library/Application Support/offline-tex-editor` on macOS,
+`%LOCALAPPDATA%\offline-tex-editor` on Windows). From a clone of the source code, `./start.sh --shortcut` (or
+`.\start.cmd --shortcut`) makes a shortcut that runs the clone.
+
+The options you would otherwise type are in the ⚙ menu too: **Check grammar on this computer** turns on the
+[grammar checker](#grammar-checker), when it is installed, and **Allow shell escape for this project** does what
+`--shell-escape` does, for the open project only. Both are remembered in your user data folder, not in the project.
+
 ## Run
 
 Start the editor with a project already selected:
@@ -80,7 +104,7 @@ offline-tex-editor --root path/to/your/project --open
 (From a clone of the source code, run `./start.sh`, or `.\start.cmd` on Windows, with the same options.)
 
 `--open` opens the editor in your browser. Without it, open the address it prints, usually
-http://127.0.0.1:8765/. Stop the editor with Ctrl+C in the terminal.
+http://127.0.0.1:8765/. Stop the editor with Ctrl+C in the terminal, or with **Quit** in the ⚙ menu.
 
 Started without `--root`, it opens the project chooser. From there you can open a folder in place, import a ZIP,
 clone a GitHub repository, or create a new project from a conference, journal or slide template. ZIP imports, GitHub
@@ -117,6 +141,10 @@ IEEEtran, llncs and elsarticle are in `texlive-publishers`).
   `texcount` for the word count, `latexdiff` for the PDF of changes since a commit, and the
   [grammar checker](#grammar-checker) (with Java for its fuller engine)
 - A browser from 2024 or later
+
+If the editor cannot find TeX, the start page (and the editor, where the PDF would be) shows how to install it on
+your system, with a **Check again** button. It also looks in the usual places of TeX Live, MiKTeX and MacTeX, so a
+TeX installed but missing from the PATH, as happens for programs started from a shortcut, is found anyway.
 
 Developed and tested on Linux. It is expected to work on macOS; on Windows it has not yet been tried with a real
 TeX installation, so reports are welcome.
@@ -166,7 +194,8 @@ TeX installation, so reports are welcome.
   undone. See [AI assistance](#ai-assistance)
 
 **Grammar and spelling (optional)**
-- With the [grammar checker](#grammar-checker) installed and `--grammar`: grammar and spelling suggestions for the
+- With the [grammar checker](#grammar-checker) installed and `--grammar` (or **Check grammar on this computer** in
+  the ⚙ menu): grammar and spelling suggestions for the
   open file or the whole project, highlighted in the source, each with an explanation and, where there is one, a fix
 - Files with suggestions get a marker in the file tree; fixes go through the editor's undo history and stay unsaved
   until you save
@@ -277,6 +306,30 @@ TeX installation, so reports are welcome.
   followed on both sides, and two files on the server whose names differ only in case are left out, with a message
   asking to rename one (on Linux they are synced, with a warning for teammates on the other systems)
 
+**Review comments**
+- Comment on any part of the text: select it and press Ctrl/Cmd+Alt+M (or **Comment on selection** in the Review
+  panel). Without a selection, the comment is on the line of the cursor. Commented text is underlined, and an icon
+  beside the line numbers marks the line
+- Click commented text, or its icon, to open the thread right there: read and reply, resolve it with ✓, and close it
+  with ✕ or Esc. Moving the cursor in with the keyboard never opens it over what you are writing
+- Comment on the PDF too, for co-authors who read rather than edit: select text in the preview and press **Comment**.
+  SyncTeX finds that text in the source, so the comment sits on the same words there, also when the source adds
+  markup or a `\ref` between them. When the source does not have the words as written (math, a macro, the date
+  `\maketitle` prints), the comment is on their whole line, and the draft and the thread say so and quote the
+  words selected in the PDF. Open threads are marked in the PDF's margin; click a marker to open the thread at its
+  text
+- The **Review** panel lists the threads by file and line, with a filter for open, resolved and all; ✓ resolves or
+  reopens a thread and the bin deletes it. Click a thread's place to select its text. Your name, filled in from git,
+  is kept in this browser
+- A comment stays with its text when lines are added or changed around it, also when the file is changed by a
+  teammate or another program. When the commented text itself is rewritten or deleted, the thread is listed under
+  "Text changed or removed", with the text it was on
+- Comments are files in the project's hidden `.comments/` folder, so they travel with the project: WebDAV syncs them,
+  and git keeps them when you commit them. Each comment, reply or change is a file of its own that is never changed
+  afterwards, so teammates commenting at the same time never conflict. Deleted comments go to
+  `build/.editor-trash/`. The folder is not shown in the file list, and the downloaded .zip files leave it out.
+  WebDAV syncs only the comments' own files from it: anything else put in `.comments/` stays on that computer
+
 ## What's new
 
 ### 0.5.0 (2026-12-10)
@@ -367,13 +420,16 @@ TeX installation, so reports are welcome.
 | `--main FILE` | see below | main `.tex` file, relative to `--root` |
 | `--engine NAME` | `auto` | `pdflatex`, `xelatex` or `lualatex`; see below |
 | `--jobname NAME` | name of the main file | PDF name in `build/` |
-| `--shell-escape` | off | let the document run programs (minted before v3, svg, gnuplottex); only for projects you trust |
+| `--shell-escape` | off | let the document run programs (minted before v3, svg, gnuplottex); only for projects you trust. For one project: **Allow shell escape for this project** in the ⚙ menu |
 | `--timeout N` | `600` | stop a compile after N seconds |
 | `--port N` | first free from 8765 | port; several projects can be open at once |
 | `--host ADDR` | `127.0.0.1` | bind address; the default is reachable only from your machine |
 | `--open` | off | open the editor in your browser |
+| `--reuse` | off | without `--root` or `--port`: if your editor is already running, open that one instead of starting another (what the shortcut does) |
+| `--log` | off | write what the editor prints to `editor.log` in its data folder instead of the terminal (what the shortcut does) |
+| `--shortcut` | | add the shortcut with the editor's icon (see [Start it like any other app](#start-it-like-any-other-app)), then exit |
 | `--no-initial-compile` | off | skip the compile at start-up |
-| `--grammar` | off | turn on the optional [grammar checker](#grammar-checker), installed separately |
+| `--grammar` | off | turn on the optional [grammar checker](#grammar-checker), installed separately; or **Check grammar on this computer** in the ⚙ menu |
 | `--ai` | on | enable [AI assistance](#ai-assistance) with local models or installed harnesses |
 | `--no-ai` | | disable AI assistance and provider configuration |
 | `--ai-config FILE` | user configuration directory | file for saved AI connections |
@@ -447,6 +503,10 @@ With pipx, add it to the editor's environment with
 `pipx inject offline-tex-editor git+https://github.com/offline-tex-editor/offline-grammar-checker.git`. From a clone
 of the editor, clone the checker into the same parent folder and run `./start.sh --grammar` (or
 `.\start.cmd --grammar`); nothing needs to be installed. Without `--grammar`, the editor runs on its own.
+
+Instead of `--grammar`, you can tick **Check grammar on this computer** in the ⚙ menu: it takes effect at once
+(reload the page to see the Grammar panel) and is remembered the next time the editor starts. If the checker cannot
+start then, the editor opens without it and prints why (to `editor.log` when started from the shortcut).
 
 Open **Grammar** with the **A with a checkmark** icon on the left. **Check now** checks the open file, unsaved edits
 included; **Check project** checks the project's `.tex` files. Click a suggestion to select its text, then apply its
@@ -561,6 +621,7 @@ opening a source file, double-clicking the PDF, or showing an edit conflict reve
 | Ctrl+H, Cmd+Option+F | Find and replace in the file |
 | Enter, Shift+Enter | Next and previous match (also F3 and Ctrl/Cmd+G) |
 | Ctrl/Cmd+Shift+F | Search and replace in all files |
+| Ctrl/Cmd+Alt+M | Comment on the selected text |
 
 ## Security
 
@@ -584,11 +645,14 @@ The editor is meant for one person on their own machine. It has no login, so:
   checks as everything else: they stay inside the project folder, never go into `.git/` or `build/`, and are limited
   to editable types, images and PDFs. A `.latexmkrc` from the server is downloaded only when you accept it. Still,
   syncing a folder means trusting the people who can write to it, as with a shared git repository.
-- With `--grammar`, grammar checks go through the editor's own server, with the same checks as other requests.
+- With grammar checking on, grammar checks go through the editor's own server, with the same checks as other requests.
   LanguageTool, when installed, runs as a separate process that listens only on `127.0.0.1`; checking never goes
   online, and the grammar checker does not change project files on its own
 - Compiling runs `latexmk`, which reads the project's `.latexmkrc` (Perl code); `--shell-escape` lets the document
-  run programs. Only compile projects you trust, as with any LaTeX toolchain.
+  run programs. Only compile projects you trust, as with any LaTeX toolchain. **Allow shell escape for this
+  project** in the ⚙ menu asks first, applies to that project folder only, and is stored in your user data folder,
+  so a project you open (from Git, WebDAV, a ZIP or GitHub) cannot turn it on by itself. Nor does a new project that
+  gets the folder of a deleted one have it.
 
 To report a security problem privately, see
 [Contact](https://offline-tex-editor.github.io/#contact).

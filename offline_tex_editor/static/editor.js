@@ -64,12 +64,13 @@ export function setSpellcheck(on) { cm.setOption('spellcheck', !!on); store.set(
 setSpellcheck(store.get('spellcheck', false));
 
 // ---------- documents and tabs ----------
-const docs = new Map();   // path -> { doc, mtime, gen, encoding }
+const docs = new Map();   // path -> { doc, root, mtime, version, gen, encoding }
 let tabs = [];
 
 export const isDirty = p => { const d = docs.get(p); return !!d && !d.doc.isClean(d.gen); };
 export const docOf = p => docs.get(p)?.doc;   // the open document of a file, or undefined
-const anyDirty = () => [...docs.keys()].some(isDirty);
+export const unsaved = () => [...docs.keys()].filter(isDirty);
+const anyDirty = () => unsaved().length > 0;
 const saveTabs = () => store.set(pkey('tabs'), tabs);
 
 export function refreshDirty() {
@@ -92,7 +93,7 @@ async function loadDoc(path) {
   const r = await api('/api/file?path=' + encodeURIComponent(path));
   if (!r.ok) { setStatus(`cannot open ${path}: ${r.error || r.status}`, 'err'); return null; }
   const doc = CodeMirror.Doc(r.content, modeFor(path), 0, r.eol === '\r\n' ? '\r\n' : null);
-  const d = { doc, mtime: r.mtime, gen: doc.changeGeneration(), encoding: r.encoding || 'utf-8' };
+  const d = { doc, root: r.root, mtime: r.mtime, version: r.version, gen: doc.changeGeneration(), encoding: r.encoding || 'utf-8' };
   docs.set(path, d);
   return d;
 }
@@ -167,7 +168,11 @@ export async function save(path = state.current, { force = false, compile = true
   if (!path || !docs.has(path)) return true;
   const d = docs.get(path);
   if (!isDirty(path) && !force) { if (compile && $('auto').checked) app.compile(); return true; }
-  const r = await post('/api/file', { path, content: d.doc.getValue(), mtime: d.mtime, force, encoding: d.encoding });
+  // The open document belongs to the project it was read from, even if a different project is active now.
+  const gen = d.doc.changeGeneration();
+  const r = await post('/api/file', { path, root: d.root, content: d.doc.getValue(), mtime: d.mtime,
+                                     version: d.version, force, encoding: d.encoding });
+  if (r.reload) { setStatus(`${path} not saved: another project is open. Reopen the original project to save.`, 'err'); return false; }
   if (r.status === 409) {
     if (path !== state.current) await openFile(path);
     showBanner(`${path} changed on disk since you opened it.`, 'Overwrite with mine', () => save(path, { force: true }),
@@ -175,7 +180,8 @@ export async function save(path = state.current, { force = false, compile = true
     return false;
   }
   if (!r.ok) { setStatus(`could not save ${path}: ${r.error || r.status}`, 'err'); return false; }
-  d.mtime = r.mtime; d.gen = d.doc.changeGeneration(); refreshDirty(); hideBanner();
+  d.mtime = r.mtime; d.version = r.version; d.gen = gen; refreshDirty(); hideBanner();
+  if (isDirty(path)) { setStatus(`${path} changed while saving. Save again.`, 'err'); return false; }
   setStatus('saved ' + path, 'ok');
   app.onSaved?.(path);
   if (compile && $('auto').checked) app.compile();
@@ -188,9 +194,9 @@ export async function saveAll() {
 export async function reloadFromDisk(path) {
   const d = docs.get(path); if (!d) return;
   const r = await api('/api/file?path=' + encodeURIComponent(path));
-  if (!r.ok) return;
+  if (!r.ok || r.root !== d.root) return;
   const cur = path === state.current ? cm.getCursor() : null, top = path === state.current ? cm.getScrollInfo().top : null;
-  d.doc.setValue(r.content); d.mtime = r.mtime; d.encoding = r.encoding; d.gen = d.doc.changeGeneration();
+  d.doc.setValue(r.content); d.mtime = r.mtime; d.version = r.version; d.encoding = r.encoding; d.gen = d.doc.changeGeneration();
   if (cur) { cm.setCursor(cur); cm.scrollTo(null, top); }
   hideBanner(); refreshDirty(); markConflicts();
 }
@@ -206,7 +212,7 @@ export async function checkExternalChange(path = state.current) {
     if (!isDirty(path)) reloadFromDisk(path);
     else if (path === state.current && !$('banner').classList.contains('show'))
       showBanner(`${path} was changed on disk (another editor, git, or a replace).`, 'Load disk version', () => reloadFromDisk(path),
-                 'Keep mine', () => { d.mtime = r.mtime; hideBanner(); });
+                 'Keep mine', () => { d.mtime = r.mtime; d.version = undefined; hideBanner(); });
   }
 }
 
@@ -254,5 +260,5 @@ cm.on('cursorActivity', debounce(() => app.onCursor?.(), 150));
 window.addEventListener('beforeunload', e => { if (anyDirty()) { e.preventDefault(); e.returnValue = ''; } });
 
 Object.assign(app, { openFile, closeTab, restoreTabs, renameDoc, dropDoc, save, saveAll, reloadFromDisk, reloadClean,
-                     checkExternalChange, showBanner, hideBanner, markErrors, markConflicts, refreshDirty, isDirty, docOf,
+                     checkExternalChange, showBanner, hideBanner, markErrors, markConflicts, refreshDirty, isDirty, unsaved, docOf,
                      setSpellcheck });

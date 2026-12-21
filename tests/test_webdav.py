@@ -14,15 +14,17 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest.mock import patch
 from urllib.parse import quote, unquote, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from offline_tex_editor import server, webdav  # noqa: E402
+from offline_tex_editor import comments, project, server, webdav  # noqa: E402
 from test_server import ServerCase, write  # noqa: E402
 
 HAVE_GIT = shutil.which('git') is not None
@@ -624,6 +626,112 @@ class Syncing(DavCase):
         self.assertEqual(list(outside.iterdir()), [])
 
 
+class ReviewComments(DavCase):
+    """Review comments travel as files that are written once (offline_tex_editor/comments.py)."""
+
+    def safe(self, root):
+        def resolve(rel):
+            p = (root / rel).resolve()
+            if root not in p.parents:
+                raise PermissionError(rel)
+            return p
+        return resolve
+
+    def thread(self, root, thread):
+        return comments.load(root, thread, self.safe(root))
+
+    def test_replies_made_at_the_same_time_are_both_kept(self):
+        self.both()
+        anchor = {'quote': 'Line 3', 'prefix': '', 'suffix': ' of the', 'line': 3}
+        t = comments.create(self.a, 'intro.tex', anchor, 'Too long?', 'Alice', self.safe(self.a))
+        (self.a / '.comments' / t['id'] / '.leftover.json.tmp').write_text('{}')   # never synced
+        up = self.sync(self.a)['uploaded']
+        self.assertEqual(len(up), 2)
+        self.assertTrue(all(project.is_comment_file(x) for x in up))
+        self.assertEqual(self.sync(self.b)['downloaded'], up)
+        self.assertEqual(self.thread(self.b, t['id'])['comments'][0]['text'], 'Too long?')
+        # both reply, and B resolves it, before either syncs
+        comments.add(self.a, t['id'], 'comment', 'Alice', self.safe(self.a), text='Cut a sentence?')
+        comments.add(self.b, t['id'], 'comment', 'Bob', self.safe(self.b), text='Agreed.')
+        comments.add(self.b, t['id'], 'resolve', 'Bob', self.safe(self.b))
+        self.sync(self.a)
+        self.sync(self.b)
+        self.sync(self.a)
+        for root in (self.a, self.b):
+            got = self.thread(root, t['id'])
+            self.assertEqual(sorted(c['text'] for c in got['comments']), ['Agreed.', 'Cut a sentence?', 'Too long?'])
+            self.assertTrue(got['resolved'])
+            self.assertFalse(any('server copy' in n for n in self.names(root)))
+        self.assertFalse(any(n.endswith('.tmp') for n in self.dav.files()))
+        # deleting the thread here deletes it there too
+        comments.delete(self.a, t['id'], self.safe(self.a))
+        self.sync(self.a)
+        self.sync(self.b)
+        self.assertEqual(comments.threads(self.b, self.safe(self.b)), [])
+        self.assertFalse(any(n.startswith('.comments/') for n in self.dav.files()))
+
+    def test_only_the_comments_own_files_are_synced_from_their_folder(self):
+        """Anything else in .comments/, even a .txt or a .png, is neither uploaded nor downloaded."""
+        self.both()
+        anchor = {'quote': 'Line 3', 'prefix': '', 'suffix': ' of the', 'line': 3}
+        t = comments.create(self.a, 'intro.tex', anchor, 'Too long?', 'Alice', self.safe(self.a))
+        comments.add(self.a, t['id'], 'comment', 'Alice', self.safe(self.a), text='Or split it.')
+        extra = [f'.comments/{t["id"]}/notes.txt', f'.comments/{t["id"]}/plot.png', '.comments/notes.txt']
+        write(self.a, {rel: b'mine' for rel in extra})
+        for rel in extra:   # the same names on the server, put there by another program
+            self.dav.write(rel, b'theirs')
+        self.assertFalse(webdav.syncable('.Comments/notes.txt'))   # the same folder on Windows and macOS
+        up = self.sync(self.a)['uploaded']
+        self.assertEqual(len(up), 3)   # thread.json, the comment and the reply
+        self.assertTrue(all(project.is_comment_file(x) for x in up))
+        self.assertEqual(sorted(self.sync(self.b)['downloaded']), sorted(up))
+        self.assertEqual(len(self.thread(self.b, t['id'])['comments']), 2)
+        for root in (self.a, self.b):
+            r = self.sync(root)
+            self.assertEqual((r['uploaded'], r['downloaded'], r['conflicts'], r['copies']), ([], [], [], []))
+            files, assets = project.list_files(root)
+            self.assertFalse(any(project.in_comments(x) for x in files + assets))
+        self.assertEqual([(self.a / rel).read_bytes() for rel in extra], [b'mine'] * 3)
+        self.assertEqual([self.dav.read(rel) for rel in extra], [b'theirs'] * 3)
+        self.assertEqual([n for n in self.names(self.b) if n.endswith(('.txt', '.png')) and '.comments' in n], [])
+
+    def test_threads_started_resolved_and_reopened_at_the_same_time(self):
+        self.both()
+        anchor = {'quote': 'Line 3', 'prefix': '', 'suffix': ' of the', 'line': 3}
+        t = comments.create(self.a, 'intro.tex', anchor, 'Too long?', 'Alice', self.safe(self.a))
+        self.sync(self.a)
+        self.sync(self.b)
+        # both start a thread on the same words; Alice resolves the first one and, a little later, Bob reopens it
+        mine = comments.create(self.a, 'intro.tex', anchor, 'Split it?', 'Alice', self.safe(self.a))
+        theirs = comments.create(self.b, 'intro.tex', anchor, 'Cite it?', 'Bob', self.safe(self.b))
+        comments.add(self.a, t['id'], 'resolve', 'Alice', self.safe(self.a))
+        time.sleep(0.01)   # actions are ordered by their time, to the millisecond
+        comments.add(self.b, t['id'], 'reopen', 'Bob', self.safe(self.b))
+        for root in (self.a, self.b, self.a):
+            r = self.sync(root)
+            self.assertEqual((r['conflicts'], r['copies']), ([], []))
+        for root in (self.a, self.b):
+            got = {x['id']: (x['comments'][0]['text'], x['resolved']) for x in comments.threads(root, self.safe(root))}
+            self.assertEqual(got, {t['id']: ('Too long?', False), mine['id']: ('Split it?', False),
+                                   theirs['id']: ('Cite it?', False)})
+
+    def test_a_reply_to_a_thread_deleted_meanwhile_goes_with_it(self):
+        self.both()
+        anchor = {'quote': 'Line 3', 'prefix': '', 'suffix': ' of the', 'line': 3}
+        t = comments.create(self.a, 'intro.tex', anchor, 'Too long?', 'Alice', self.safe(self.a))
+        self.sync(self.a)
+        self.sync(self.b)
+        comments.delete(self.a, t['id'], self.safe(self.a))
+        comments.add(self.b, t['id'], 'comment', 'Bob', self.safe(self.b), text='Agreed.')
+        for root in (self.a, self.b, self.a):
+            r = self.sync(root)
+            self.assertEqual((r['conflicts'], r['copies']), ([], []))
+        for root in (self.a, self.b):   # Bob's reply stays as a file, in a folder that is no thread
+            self.assertEqual(comments.threads(root, self.safe(root)), [])
+            left = [json.loads(p.read_text()) for p in (root / '.comments' / t['id']).iterdir()]
+            self.assertEqual([(x['type'], x['text']) for x in left], [('comment', 'Agreed.')])
+
+
 class Folders(DavCase):
     def test_empty_folders_go_both_ways(self):
         for d in ('figures', 'chapters/drafts', '.vscode'):
@@ -811,6 +919,18 @@ class Merging(DavCase):
 
 
 class Clone(DavCase):
+    def test_fresh_download_does_not_inherit_shell_escape(self):
+        self.connect(self.a)
+        self.sync(self.a)
+        target = Path(self.tmp.name) / 'paper'
+        with patch.object(server.launcher, 'data_home', return_value=Path(self.tmp.name) / 'data'):
+            server.launcher.allow_shell_escape(target, True)
+            webdav.clone(target, self.dav.url, 'alice', lambda prompt: 's3cret')
+            self.assertFalse(server.launcher.shell_escape_allowed(target))
+            server.launcher.allow_shell_escape(target, True)
+            webdav.clone(target, self.dav.url, 'alice', lambda prompt: 's3cret')
+            self.assertTrue(server.launcher.shell_escape_allowed(target))
+
     def test_clone_asks_for_the_password(self):
         self.connect(self.a)
         self.sync(self.a)

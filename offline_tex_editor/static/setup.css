@@ -1,0 +1,20 @@
+/* The card that helps install TeX (static/setup.js), on the start page and in the editor. */
+.texSetup { background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-left: 4px solid var(--accent);
+  border-radius: 10px; padding: 16px 20px; margin: 0 0 18px; line-height: 1.5; font-size: 14px; }
+.texSetup h2 { font-size: 16px; margin: 0 0 6px; }
+.texSetup p { margin: 0 0 8px; }
+.texSetup ol { margin: 0 0 12px; padding-left: 22px; }
+.texSetup li { margin: 4px 0; }
+.texSetup a { color: var(--accent); font-weight: 600; }
+.texSetup code { font-size: 12.5px; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px;
+  overflow-wrap: anywhere; }
+.texSetup .setupActions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.texSetup .setupActions button { padding: 6px 14px; border-radius: 6px; border: 1px solid var(--accent); cursor: pointer;
+  background: var(--accent); color: var(--accent-ink, var(--button-ink, #fff)); font: inherit; }
+.texSetup .setupNote { margin: 0; color: var(--muted); }
+.texSetup .setupDone { margin: 0; font-weight: 600; color: var(--accent); }
+#pdfPane > .texSetup { margin: 12px; }
+.overviewContent > .texSetup { margin-top: 14px; }
+
+/* "Save and reload" after switching grammar checking: the Grammar panel comes with the page. */
+#grammarNote button.link { padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; font: inherit; }

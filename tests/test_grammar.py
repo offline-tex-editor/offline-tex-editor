@@ -7,6 +7,12 @@ from offline_tex_editor import grammar, server
 
 
 class GrammarLaunchTests(unittest.TestCase):
+    def setUp(self):
+        # The switch in the settings menu is remembered in the user data folder; keep this machine's out of the tests.
+        patcher = patch.object(server.launcher, 'load_preferences', return_value={})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_normal_launch_does_not_enable_grammar(self):
         with patch.object(server, 'run_editor') as run:
             server.main(['--no-initial-compile'])

@@ -1,0 +1,12 @@
+/* The Quit button of the start page, and the page shown after Quit (static/quit.js), on the start page and in the editor. */
+body.stopped > :not(.stoppedPage) { display: none !important; }
+.stoppedPage { position: fixed; inset: 0; z-index: 1000; overflow: auto; background: var(--bg); color: var(--ink);
+  font-family: system-ui, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; padding: 24px; gap: 4px; }
+.stoppedPage h1 { font-size: 24px; margin: 16px 0 8px; }
+.stoppedPage p { margin: 4px 0; color: var(--muted); max-width: 640px; }
+.stoppedPage button { margin-top: 12px; }
+.topRight { display: inline-flex; align-items: center; gap: 12px; }
+button.quitButton { min-height: 0; gap: 0; font: inherit; font-size: 11px; color: var(--muted); background: transparent; border: 1px solid var(--line);
+  border-radius: 999px; padding: 3px 12px; cursor: pointer; }
+button.quitButton:hover:not(:disabled) { background: transparent; color: var(--ink); border-color: var(--muted); }

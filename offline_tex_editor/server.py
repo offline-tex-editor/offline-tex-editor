@@ -10,17 +10,22 @@ are errors.
 """
 import argparse
 import base64
+import contextlib
 import difflib
 import getpass
 import gzip
+import hashlib
+import hmac
 import io
 import json
 import mimetypes
 import os
 import re
+import secrets
 import shutil
 import signal
 import socket
+import socketserver
 import stat
 import subprocess
 import sys
@@ -33,7 +38,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path, PurePosixPath
 from urllib.parse import parse_qs, quote, unquote, urlparse, urlsplit
 
-from . import __version__, ai, gitapi, github, history, latexlog, project, webdav
+from . import __version__, ai, comments, gitapi, github, grammar, history, latexlog, launcher, project, webdav
 
 HERE = Path(__file__).resolve().parent
 STATIC = {'static': HERE / 'static', 'vendor': HERE / 'vendor'}
@@ -48,14 +53,13 @@ PAGE_CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inl
             "font-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; "
             "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 RAW_CSP = "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox; frame-ancestors 'none'"
-# Long log lines, so file names and messages are not wrapped at 79 characters (TeX Live reads these from the env).
-TEX_ENV = dict(os.environ, max_print_line='1000', error_line='254', half_error_line='238')
 
 ROOT = None
 MAIN = 'main.tex'
 JOB = 'main'
 ENGINE = 'auto'
 SHELL_ESCAPE = False
+SHELL_ESCAPE_FORCED = False   # --shell-escape: on for every project, so the switch cannot turn it off
 TIMEOUT = 600
 ALLOWED_HOSTS = {'localhost', '127.0.0.1', '::1'}
 ANY_HOST = False
@@ -102,7 +106,7 @@ reset_compile_state()
 def configure(root, main=None, jobname=None, host='127.0.0.1', engine='auto', shell_escape=False, timeout=600,
               ai_enabled=True, ai_config=None):
     """Set the project and options. Called by main() and by the tests. Raises ValueError for a bad --root/--main."""
-    global ROOT, MAIN, JOB, ENGINE, SHELL_ESCAPE, TIMEOUT, ALLOWED_HOSTS, ANY_HOST, ai_manager
+    global ROOT, MAIN, JOB, ENGINE, SHELL_ESCAPE, SHELL_ESCAPE_FORCED, TIMEOUT, ALLOWED_HOSTS, ANY_HOST, ai_manager
     new_root = Path(root).expanduser().resolve()
     if not new_root.is_dir():
         raise ValueError(f'{root} is not a directory')
@@ -111,7 +115,8 @@ def configure(root, main=None, jobname=None, host='127.0.0.1', engine='auto', sh
     ai_manager.cancel()
     ai_manager = ai.Manager(ai_enabled, ai_config)
     ROOT, MAIN, JOB = new_root, new_main, new_job
-    ENGINE, SHELL_ESCAPE, TIMEOUT = engine, shell_escape, timeout
+    ENGINE, SHELL_ESCAPE_FORCED, TIMEOUT = engine, shell_escape, timeout
+    SHELL_ESCAPE = shell_escape or launcher.shell_escape_allowed(new_root)
     ALLOWED_HOSTS = {'localhost', '127.0.0.1', '::1', host.lower().strip('[]')}
     ANY_HOST = host in WILDCARD_HOSTS
     settings.update(draft=False, only=None)
@@ -242,12 +247,18 @@ def mirror_dirs():
             (ROOT / 'build' / p.parent.relative_to(base)).mkdir(parents=True, exist_ok=True)
 
 
+def tex_env():
+    # Startup and "Check again" can both add TeX to PATH. Take the current environment on each launch, with
+    # long log lines so TeX Live does not wrap file names and messages at 79 characters.
+    return dict(os.environ, max_print_line='1000', error_line='254', half_error_line='238')
+
+
 def run_latexmk(cmd):
     """(exit code, output, why it ended early: None, 'timeout', 'stopped' or 'missing')."""
     group = {'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == 'nt' else {'start_new_session': True}
     try:
         proc = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                encoding='utf-8', errors='replace', env=TEX_ENV, **group)
+                                encoding='utf-8', errors='replace', env=tex_env(), **group)
     except FileNotFoundError:
         return -1, 'latexmk not found on PATH. Install a TeX distribution that includes it (TeX Live does).', 'missing'
     proc_state['proc'] = proc
@@ -358,7 +369,8 @@ def settings_view():
     engine, source = effective_engine()
     entries, includes = project.outline(ROOT, MAIN)
     return {'main': MAIN, 'job': JOB, 'draft': settings['draft'], 'only': settings['only'], 'engine': engine,
-            'engine_source': source, 'shell_escape': SHELL_ESCAPE, 'timeout': TIMEOUT,
+            'engine_source': source, 'shell_escape': SHELL_ESCAPE, 'shell_escape_forced': SHELL_ESCAPE_FORCED,
+            'grammar': grammar.status(), 'timeout': TIMEOUT,
             'roots': project.find_roots(ROOT, list_files()), 'includes': includes,
             'tools': {t: shutil.which(t) is not None for t in ('latexmk', 'synctex', 'texcount', 'git', 'biber', 'latexdiff')}}
 
@@ -383,7 +395,40 @@ def update_settings(b):
         if only is not None and only not in project.outline(ROOT, MAIN)[1]:
             raise UserError(f'{only} is not \\include\'d by {MAIN}')
         settings['only'] = only
+    if 'shell_escape' in b:
+        set_shell_escape(b)
+    if 'grammar' in b:
+        set_grammar(bool(b['grammar']))
     return settings_view()
+
+
+def set_shell_escape(b):
+    """Allow or forbid shell escape for this project; remembered in the user data folder, never in the project."""
+    global SHELL_ESCAPE
+    on = b['shell_escape'] is True
+    if SHELL_ESCAPE_FORCED and not on:
+        raise UserError('Shell escape was turned on for every project with --shell-escape when the editor was started')
+    with project_lock:
+        same_project(b)   # a tab left open on a trusted project must not allow it for the one opened since
+        try:
+            launcher.allow_shell_escape(ROOT, on)
+        except OSError as e:
+            raise UserError(f'could not save the setting: {e.strerror or e}')
+        SHELL_ESCAPE = on or SHELL_ESCAPE_FORCED
+
+
+def set_grammar(on):
+    if on and not grammar.available():
+        raise UserError('The grammar checker is not installed: see "Grammar checker" in the README')
+    try:
+        grammar.turn_on() if on else grammar.turn_off()
+    except ValueError as e:
+        raise UserError(str(e))
+    try:
+        launcher.save_preferences(grammar=on)
+    except OSError as e:
+        raise UserError(f'Grammar checking is {"on" if on else "off"} until you quit, but the setting could not be '
+                        f'saved: {e.strerror or e}')
 
 
 # ---------- changes between compiles ----------
@@ -569,7 +614,7 @@ def changes_pdf(rev):
     if not markup_lock.acquire(blocking=False):
         raise Conflict({'error': 'a PDF of the changes is already being made'})
     try:
-        out = markup_dir()
+        root, out = ROOT, markup_dir()
         shutil.rmtree(out, ignore_errors=True)
         old_sources(rev, out / 'old')
         if not (out / 'old' / MAIN).is_file():
@@ -581,15 +626,19 @@ def changes_pdf(rev):
             raise UserError('latexdiff failed: ' + (why[-1] if why else f'exit code {diff.returncode}')[:300])
         job = f'{JOB}-changes'
         (out / f'{job}.tex').write_bytes(diff.stdout)
-        # TeX runs in the main file's folder, as for the document itself, so figures and .bib files are found.
-        rel = Path(os.path.relpath(out, main_dir())).as_posix()
-        engine, _ = effective_engine()
-        cmd = ['latexmk', *([{'pdflatex': '-pdf', 'xelatex': '-xelatex', 'lualatex': '-lualatex'}[engine]] if engine else []),
-               '-f', '-interaction=nonstopmode', '-file-line-error', f'-outdir={rel}', f'-jobname={job}',
-               *(['-shell-escape'] if SHELL_ESCAPE else []), f'{rel}/{job}.tex']
         group = {'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == 'nt' else {'start_new_session': True}
-        proc = subprocess.Popen(cmd, cwd=main_dir(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=TEX_ENV,
-                                **group)
+        with project_lock:
+            if ROOT != root:   # opened meanwhile, with its own main file, engine and shell escape
+                raise Conflict({'error': 'another project was opened before the PDF of the changes was made'})
+            # TeX runs in the main file's folder, as for the document itself, so figures and .bib files are found.
+            rel = Path(os.path.relpath(out, main_dir())).as_posix()
+            engine, _ = effective_engine()
+            cmd = ['latexmk', *([{'pdflatex': '-pdf', 'xelatex': '-xelatex', 'lualatex': '-lualatex'}[engine]] if engine
+                                else []),
+                   '-f', '-interaction=nonstopmode', '-file-line-error', f'-outdir={rel}', f'-jobname={job}',
+                   *(['-shell-escape'] if SHELL_ESCAPE else []), f'{rel}/{job}.tex']
+            proc = subprocess.Popen(cmd, cwd=main_dir(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                    env=tex_env(), **group)
         try:
             proc.wait(TIMEOUT)
         except subprocess.TimeoutExpired:
@@ -839,12 +888,12 @@ def fs_upload(b):
 # Every change to the text files is recorded in build/.editor-history/ (see history.py), with who made it: the name
 # the page sends (X-Author), else git's user.name, else the login name. Recording never fails what the user did.
 
-_default_author = {}
+_fallback_author = {}
 
 
-def default_author():
+def fallback_author():
     """The name to record edits under when the page sends none: git's user.name, else the login name."""
-    cached = _default_author.get(ROOT)
+    cached = _fallback_author.get(ROOT)
     if cached and time.time() - cached[1] < 60:
         return cached[0]
     name = ''
@@ -860,12 +909,12 @@ def default_author():
             name = history.clean_name(getpass.getuser())
         except (OSError, KeyError, ImportError):  # no login name (no USER variable, no password entry)
             pass
-    _default_author[ROOT] = (name or 'Me', time.time())
+    _fallback_author[ROOT] = (name or 'Me', time.time())
     return name or 'Me'
 
 
 def author():
-    return getattr(request_local, 'author', '') or default_author()
+    return getattr(request_local, 'author', '') or fallback_author()
 
 
 def record(paths=None, source='edit', authors=None, **kw):
@@ -952,7 +1001,7 @@ def h_history(q):
         limit = max(1, min(500, int(q.get('limit') or 100)))
     except ValueError:
         raise UserError('limit must be a number')
-    return dict(h.page(q.get('before') or None, limit, q.get('labels') == '1'), me=default_author(), root=str(ROOT))
+    return dict(h.page(q.get('before') or None, limit, q.get('labels') == '1'), me=fallback_author(), root=str(ROOT))
 
 
 def h_history_changes(q):
@@ -1100,26 +1149,43 @@ def h_replace(b):
 
 # ---------- HTTP ----------
 
+def same_project(b):
+    """Refuse a change from a page that shows another project, such as a tab left open on the previous one."""
+    if b.get('root') != str(ROOT):
+        raise Conflict({'error': 'this page shows another project: reload it to see the one that is open now',
+                        'reload': True})
+
+
 def h_file(q):
-    p = editable(q['path'])
-    text, enc, eol = project.read_source(p)
-    return {'path': q['path'], 'content': text, 'mtime': p.stat().st_mtime, 'encoding': enc, 'eol': eol}
+    # Return the project and version of the very file we read, even if another tab is switching projects or saving.
+    with project_lock, fs_lock:
+        p = editable(q['path'])
+        text, enc, eol = project.read_source(p)
+        return {'root': str(ROOT), 'path': q['path'], 'content': text, 'mtime': p.stat().st_mtime,
+                'version': hashlib.sha256(text.encode(enc)).hexdigest(), 'encoding': enc, 'eol': eol}
 
 
 def h_save(b):
-    p = editable(b['path'])
-    on_disk = p.stat().st_mtime if p.exists() else None
-    if b.get('mtime') and on_disk and abs(on_disk - b['mtime']) > 1e-6 and not b.get('force'):
-        raise Conflict({'error': 'changed on disk since you opened it', 'mtime': on_disk})
-    rel = rel_of(p)
-    record([rel], 'outside')   # a change made outside the editor since the last save is kept as such
-    p.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        project.write_source(p, b['content'], b.get('encoding', 'utf-8'))
-    except UnicodeEncodeError as e:
-        raise UserError(f'cannot save as {b.get("encoding")}: {e.reason}. Remove the characters it cannot hold.')
-    record([rel])
-    return {'mtime': p.stat().st_mtime}
+    # Quit can send saves from several tabs at once. Check and write under the same locks so a project switch or
+    # a second save cannot intervene. The content version catches writes with identical filesystem timestamps.
+    with project_lock, fs_lock:
+        if 'root' in b:   # older clients only send the modification time
+            same_project(b)
+        p = editable(b['path'])
+        on_disk = p.stat().st_mtime if p.exists() else None
+        if not b.get('force') and on_disk is not None:
+            if ((b.get('mtime') is not None and abs(on_disk - b['mtime']) > 1e-6) or
+                    ('version' in b and b['version'] != hashlib.sha256(p.read_bytes()).hexdigest())):
+                raise Conflict({'error': 'changed on disk since you opened it', 'mtime': on_disk})
+        rel = rel_of(p)
+        record([rel], 'outside')   # a change made outside the editor since the last save is kept as such
+        p.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            written = project.write_source(p, b['content'], b.get('encoding', 'utf-8'))
+        except UnicodeEncodeError as e:
+            raise UserError(f'cannot save as {b.get("encoding")}: {e.reason}. Remove the characters it cannot hold.')
+        record([rel])
+        return {'mtime': p.stat().st_mtime, 'version': hashlib.sha256(written).hexdigest()}
 
 
 def h_status(q):
@@ -1137,6 +1203,81 @@ def h_compile(b):
 def h_outline(q):
     entries, includes = project.outline(ROOT, MAIN)
     return {'main': MAIN, 'entries': entries, 'includes': includes}
+
+
+# ---------- review comments ----------
+
+def default_author():
+    """The name to sign review comments with, from git (user.name), or None."""
+    if shutil.which('git') is None:
+        return None
+    try:
+        p = subprocess.run(['git', 'config', 'user.name'], cwd=ROOT, capture_output=True, text=True,
+                           encoding='utf-8', errors='replace', timeout=5, env=gitapi.ENV)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return p.stdout.strip()[:comments.MAX_AUTHOR] or None
+
+
+def comment_author(b):
+    return comments.text_field(b.get('author'), 'your name', comments.MAX_AUTHOR).strip()
+
+
+def h_comments(q):
+    return {'root': str(ROOT), 'threads': comments.threads(ROOT, safe), 'author': default_author()}
+
+
+def h_comment_new(b):
+    same_project(b)
+    rel = b.get('file')
+    if not isinstance(rel, str) or not rel:
+        raise UserError('choose the file to comment on')
+    p = editable(rel)
+    if not p.is_file():
+        raise FileNotFoundError(f'{rel} is not in the project')
+    anchor = comments.anchor_field(b.get('anchor'))
+    text = comments.text_field(b.get('text'), 'the comment', comments.MAX_TEXT)
+    author = comment_author(b)
+    origin = b.get('origin', 'source')
+    if origin not in comments.ORIGINS:
+        raise UserError('a comment is made on the source or on the PDF')
+    pdf = comments.pdf_field(b.get('pdf')) if origin == 'pdf' else None
+    with fs_lock:
+        return comments.create(ROOT, rel_of(p), anchor, text, author, safe, origin, pdf)
+
+
+def h_comment_reply(b):
+    same_project(b)
+    text = comments.text_field(b.get('text'), 'the reply', comments.MAX_TEXT)
+    author = comment_author(b)
+    with fs_lock:
+        comments.add(ROOT, b.get('thread'), 'comment', author, safe, text=text)
+        return comments.load(ROOT, b['thread'], safe)
+
+
+def h_comment_status(b):
+    same_project(b)
+    if not isinstance(b.get('resolved'), bool):
+        raise UserError('say whether the thread is resolved')
+    author = comment_author(b)
+    with fs_lock:
+        comments.add(ROOT, b.get('thread'), 'resolve' if b['resolved'] else 'reopen', author, safe)
+        return comments.load(ROOT, b['thread'], safe)
+
+
+def h_comment_anchor(b):
+    same_project(b)
+    anchor = comments.anchor_field(b.get('anchor'))
+    author = comment_author(b)
+    with fs_lock:
+        comments.add(ROOT, b.get('thread'), 'anchor', author, safe, anchor=anchor)
+        return comments.load(ROOT, b['thread'], safe)
+
+
+def h_comment_delete(b):
+    same_project(b)
+    with fs_lock:
+        return comments.delete(ROOT, b.get('thread'), safe, b.get('comment'))
 
 
 def h_labels(q):
@@ -1165,13 +1306,7 @@ def h_ai_request(b):
 
 def projects_home():
     """A place for projects opened from ZIP/GitHub or made from a template."""
-    if os.name == 'nt':
-        base = Path(os.environ.get('LOCALAPPDATA') or Path.home() / 'AppData' / 'Local')
-    elif sys.platform == 'darwin':
-        base = Path.home() / 'Library' / 'Application Support'
-    else:
-        base = Path(os.environ.get('XDG_DATA_HOME') or Path.home() / '.local' / 'share')
-    return base / 'offline-tex-editor' / 'projects'
+    return launcher.data_home() / 'projects'
 
 
 def project_dir_name(value):
@@ -1255,15 +1390,18 @@ def remember_project(root):
 
 def activate_project(root):
     """Switch the running server to a project and begin its first compile."""
-    if compile_lock.locked():
+    # Held until the switch is done: a compile that started halfway could run the new project with the shell escape
+    # that only the old one was allowed.
+    if not compile_lock.acquire(blocking=False):
         raise Conflict({'error': 'wait for the current compile to finish before opening another project'})
-    with project_lock:
-        if compile_lock.locked():
-            raise Conflict({'error': 'wait for the current compile to finish before opening another project'})
-        configure(root, **PROJECT_OPTIONS)
-        remember_project(ROOT)
-        result = active_project()
-        scan_soon()
+    try:
+        with project_lock:
+            configure(root, **PROJECT_OPTIONS)
+            remember_project(ROOT)
+            result = active_project()
+            scan_soon()
+    finally:
+        compile_lock.release()
     if not NO_INITIAL_COMPILE:
         threading.Thread(target=run_compile, daemon=True).start()
     return result
@@ -1349,6 +1487,7 @@ def unpack_project_zip(name, encoded):
     if len(data) > MAX_PROJECT_ZIP:
         raise UserError('ZIP file is too large (maximum 46 MB)')
     dest = unique_project_dir(name)
+    launcher.allow_shell_escape(dest, False)
     dest.mkdir()
     total = 0
     count = 0
@@ -1418,6 +1557,7 @@ def project_github(b):
         raise UserError('enter a GitHub HTTPS repository address, such as https://github.com/owner/repository')
     name = project_dir_name(parsed.path.rstrip('/').split('/')[-1])
     dest = unique_project_dir(name)
+    launcher.allow_shell_escape(dest, False)
     command = ['git']
     if b.get('use_gh_auth'):
         if not shutil.which('gh'):
@@ -1466,17 +1606,21 @@ PROJECT_POST_ROUTES = {
     '/api/project/github/repos': lambda b: github.repositories(),
     '/api/project/new': project_new,
     '/api/project/recent/open': project_recent_open,
+    '/api/app/quit': lambda b: quit_editor(),
 }
 
 
 GET_ROUTES = {
     '/api/project/status': lambda q: active_project(),
+    '/api/app/setup': lambda q: launcher.tex_status(),
     '/api/project/recent': lambda q: {'projects': recent_projects()},
     '/api/ai/providers': lambda q: ai_manager.providers(),
     '/api/ai/status': lambda q: ai_manager.status(q['id']),
     '/api/files': lambda q: dict(zip(('files', 'assets'), project.list_files(ROOT)), dirs=project.list_dirs(ROOT),
                                  root=str(ROOT), main=MAIN),
     '/api/file': h_file,
+    # Whether this is the editor that a shortcut click is looking for (launcher.running_editor).
+    '/api/app/instance': lambda q: {'same': hmac.compare_digest(q.get('is', ''), INSTANCE)},
     '/api/mtime': lambda q: {'mtime': (lambda p: p.stat().st_mtime if p.exists() else None)(editable(q['path']))},
     '/api/status': h_status,
     '/api/settings': lambda q: settings_view(),
@@ -1486,6 +1630,7 @@ GET_ROUTES = {
     '/api/search': h_search,
     '/api/outline': h_outline,
     '/api/labels': h_labels,
+    '/api/comments': h_comments,
     '/api/macros': lambda q: {'macros': project.math_macros(ROOT, list_files())},
     '/api/wordcount': lambda q: word_count(),
     '/api/check': lambda q: submission_check(),
@@ -1502,6 +1647,11 @@ POST_ROUTES = {
     '/api/ai/request': h_ai_request,
     '/api/ai/cancel': lambda b: ai_manager.cancel(ai.string(b.get('id'), 'request id', 80)),
     '/api/file': h_save,
+    '/api/comments/new': h_comment_new,
+    '/api/comments/reply': h_comment_reply,
+    '/api/comments/status': h_comment_status,
+    '/api/comments/anchor': h_comment_anchor,
+    '/api/comments/delete': h_comment_delete,
     '/api/compile': h_compile,
     '/api/compile/stop': lambda b: stop_compile(),
     '/api/settings': update_settings,
@@ -1632,7 +1782,7 @@ class Handler(BaseHTTPRequestHandler):
             if u.path in ('/', '/index.html', '/welcome'):
                 page = 'welcome.html' if u.path == '/welcome' or ROOT is None else 'index.html'
                 return self.send(200, (HERE / page).read_bytes(), 'text/html; charset=utf-8', PAGE_CSP)
-            if u.path.startswith('/api/project/'):
+            if u.path.startswith(('/api/project/', '/api/app/')):
                 route = GET_ROUTES.get(u.path)
                 if route:
                     return self.send(200, route(q))
@@ -1721,6 +1871,57 @@ class Server(ThreadingHTTPServer):
     # On Windows SO_REUSEADDR lets two servers share a port, which would hide that the port is busy.
     allow_reuse_address = os.name != 'nt'
 
+    def __init__(self, *args, **kwargs):
+        self.busy, self.idle = 0, threading.Condition()
+        super().__init__(*args, **kwargs)
+
+    def server_bind(self):
+        # HTTPServer.server_bind also looks up the host's full name with socket.getfqdn, which nothing here uses. On
+        # a computer without a network, or whose DNS does not answer (macOS especially), that waits for many seconds.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+    # Requests being answered, counted from the moment they are accepted, so that stopping can wait for them.
+    def process_request(self, request, client_address):
+        with self.idle:
+            self.busy += 1
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self.done()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.done()
+
+    def done(self):
+        with self.idle:
+            self.busy -= 1
+            self.idle.notify_all()
+
+    def wait_idle(self, timeout):
+        """Wait until no request is being answered, for at most timeout seconds: a sync, a push or a save that was
+        running when the editor was told to stop would otherwise end halfway. False if one is still running."""
+        with self.idle:
+            return self.idle.wait_for(lambda: not self.busy, timeout)
+
+
+SERVER = None   # the running server, for /api/app/quit
+INSTANCE = secrets.token_hex(16)   # names this run of the editor, for launcher.running_editor
+STOP_WAIT = 30   # seconds that stopping waits for requests being answered
+
+
+def quit_editor():
+    """Stop the server (the editor's Quit button), once this request has been answered."""
+    if SERVER is None:
+        raise UserError('the editor is not running as a server')
+    print('Quit in the browser: stopping the editor', flush=True)
+    threading.Timer(0.3, SERVER.shutdown).start()
+    return {'stopping': True}
+
 
 def make_server(host, port):
     """Listen on host:port, or on the first free port from 8765 when port is None."""
@@ -1729,9 +1930,11 @@ def make_server(host, port):
         cls = type('Server6', (Server,), {'address_family': socket.AF_INET6})
     ports = [port] if port else list(range(DEFAULT_PORT, DEFAULT_PORT + 20))
     err = None
+    global SERVER
     for p in ports:
         try:
-            return cls((host, p), Handler)
+            SERVER = cls((host, p), Handler)
+            return SERVER
         except OSError as e:
             err = e
     if port:
@@ -1755,6 +1958,14 @@ def main(argv=None):
     ap.add_argument('--host', default='127.0.0.1', help='bind address (default: 127.0.0.1, local only)')
     ap.add_argument('--port', type=int, help=f'port (default: the first free one from {DEFAULT_PORT})')
     ap.add_argument('--open', action='store_true', help='open the editor in the default browser')
+    ap.add_argument('--reuse', action='store_true',
+                    help='without --root: if an editor is already running on this computer, open that one instead of '
+                         'starting another (what the shortcut does)')
+    ap.add_argument('--log', action='store_true',
+                    help='write what the editor prints to editor.log in its user data folder (what the shortcut does)')
+    ap.add_argument('--shortcut', action='store_true',
+                    help='add a shortcut with the editor\'s icon (applications menu, Start menu or ~/Applications, and '
+                         'the desktop) that starts the editor and opens it, then exit')
     ap.add_argument('--no-initial-compile', action='store_true')
     ap.add_argument('--grammar', action='store_true',
                     help='enable local grammar and spelling checks (installed package or neighboring offline-grammar-checker checkout)')
@@ -1773,6 +1984,14 @@ def main(argv=None):
                     help='user name for --webdav; the password is asked for, unless it is in ~/.netrc')
     ap.add_argument('--version', action='version', version=f'%(prog)s {__version__}')
     a = ap.parse_args(argv)
+    launcher.log_to_file(always=a.log)   # from a shortcut, there is no terminal to write to
+    if a.shortcut:
+        try:
+            made = launcher.create_shortcut()
+        except OSError as e:
+            raise SystemExit(f'--shortcut: {e}')
+        print('Added the Offline TeX Editor shortcut:\n' + '\n'.join(f'  {p}' for p in made), flush=True)
+        return None
     if a.new:
         if a.webdav:
             ap.error('--new and --webdav go separately: start the project with --new, then connect it in the '
@@ -1785,11 +2004,23 @@ def main(argv=None):
             raise SystemExit(f'--new: {e}')
     if a.webdav and a.root is None:
         ap.error('--webdav needs --root')
-    if a.grammar:
-        from .grammar import integration
-        with integration():
-            return run_editor(a)
-    return run_editor(a)
+    if a.grammar or launcher.load_preferences().get('grammar') is True:
+        if grammar.available():
+            try:
+                grammar.turn_on(forced=a.grammar)
+            except Exception as e:
+                if a.grammar:
+                    raise
+                # Only remembered: started from a shortcut, the editor would not open and nobody would see why.
+                print(f'warning: grammar checking is off, since the grammar checker did not start: {e!r}', flush=True)
+        elif a.grammar:
+            raise SystemExit(grammar.MISSING)
+        else:
+            print('warning: grammar checking is on in the settings, but the grammar checker is not installed', flush=True)
+    try:
+        return run_editor(a)
+    finally:
+        grammar.stop()
 
 
 def run_editor(a):
@@ -1814,6 +2045,7 @@ def run_editor(a):
         except ValueError as e:
             raise SystemExit(str(e))
         scan_soon()
+    launcher.add_tex_to_path()   # a shortcut's PATH often lacks the TeX distribution
     missing = [t for t in ('latexmk', 'synctex') if shutil.which(t) is None]
     if missing:
         print(f'warning: {" and ".join(missing)} not found on PATH; install a TeX distribution such as TeX Live',
@@ -1822,9 +2054,22 @@ def run_editor(a):
         print('warning: listening on all interfaces with no authentication; anyone who can reach this port can '
               'edit files, push with your git credentials and sync with your WebDAV password', flush=True)
     if SHELL_ESCAPE:
-        print('warning: --shell-escape lets this project run programs on your computer when it compiles', flush=True)
-    srv = make_server(a.host, a.port)
-    port = srv.server_address[1]
+        who = '--shell-escape lets this project' if a.shell_escape else 'this project is allowed (in the settings) to'
+        print(f'warning: {who} run programs on your computer when it compiles', flush=True)
+    # An editor on a port it picked itself is the one that a click on the shortcut opens (launcher.running_editor).
+    own_port = a.port is None
+    with launcher.start_lock() if own_port else contextlib.nullcontext():
+        if a.reuse and own_port and a.root is None and a.host in ('127.0.0.1', 'localhost'):
+            running = launcher.running_editor()
+            if running:
+                print(f'The editor is already running: {running}', flush=True)
+                if a.open:
+                    webbrowser.open(running)
+                return None
+        srv = make_server(a.host, a.port)
+        port = srv.server_address[1]
+        if own_port:
+            launcher.record_running(port, INSTANCE)
     shown = 'localhost' if a.host in WILDCARD_HOSTS else (f'[{a.host}]' if ':' in a.host else a.host)
     url = f'http://{shown}:{port}/'
     if ROOT is not None and not a.no_initial_compile:
@@ -1834,7 +2079,7 @@ def run_editor(a):
         message = f'Editing {ROOT / MAIN} -> build/{JOB}.pdf ({engine or "engine from latexmkrc"}, {source})'
     else:
         message = 'No project selected. Choose a folder, open a ZIP or GitHub repository, or start from a template.'
-    print(f'{message}\nOpen {url}  (Ctrl+C to stop)', flush=True)
+    print(f'{message}\nOpen {url}  ({"Quit in the editor" if a.log else "Ctrl+C"} to stop)', flush=True)
     if a.open:
         threading.Timer(0.3, webbrowser.open, [url]).start()
     try:
@@ -1842,10 +2087,20 @@ def run_editor(a):
     except KeyboardInterrupt:
         pass
     finally:
+        if own_port:
+            launcher.forget_running(INSTANCE)
+        srv.socket.close()   # new connections are refused at once, rather than left waiting
         ai_manager.cancel()
         proc = proc_state['proc']
         if proc is not None:
             kill_tree(proc)
+        try:
+            idle = srv.wait_idle(STOP_WAIT)
+        except KeyboardInterrupt:   # a second Ctrl+C
+            idle = False
+        if not idle:
+            print('Stopping while a request is still being answered.', flush=True)
+        print('The editor has stopped.', flush=True)
 
 
 if __name__ == '__main__':

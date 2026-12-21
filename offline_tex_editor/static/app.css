@@ -503,3 +503,61 @@ header :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #hvTip { position: absolute; z-index: 7; max-width: min(460px, 90%); padding: 5px 9px; border-radius: 6px; pointer-events: none;
          font-size: 12px; color: #fff; background: hsl(var(--h, 0) 45% 28%); box-shadow: var(--shadow); }
 #hvTip.anon { background: #4b5563; }
+/* Review comments: underlined commented text, and the Review panel */
+.cm-review { background: color-mix(in srgb, var(--warn) 14%, transparent);
+             border-bottom: 2px solid color-mix(in srgb, var(--warn) 75%, transparent); }
+.cm-review-draft { background: color-mix(in srgb, var(--info) 22%, transparent); border-bottom: 2px dashed var(--info); }
+#reviewBadge:not(:empty) { position: absolute; top: 2px; right: 0; min-width: 16px; height: 16px; padding: 0 4px;
+                           border-radius: 8px; background: var(--warn); color: var(--panel); border: 2px solid var(--bg);
+                           font: 700 9.5px/12px system-ui, sans-serif; text-align: center; font-variant-numeric: tabular-nums; }
+#reviewPane .field { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
+#reviewPane .note { font-size: 12px; color: var(--muted); margin: 0; }
+#reviewNote:empty { display: none; }
+.rvThread { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 0 10px 8px; background: var(--panel); }
+#reviewDraft { margin: 0; border-color: var(--info); }
+.rvThread.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.rvThread.resolved { opacity: .78; }
+.rvThread blockquote { margin: 4px 0 6px; padding-left: 8px; border-left: 3px solid var(--warn); color: var(--muted);
+                       font: 12px/1.4 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+button.rvWhere, .rvWhere { font-size: 12px; color: var(--info); padding: 0; text-align: left; overflow-wrap: anywhere; }
+button.rvWhere:hover { text-decoration: underline; }
+.rvComment { margin: 6px 0; }
+.rvMeta { font-size: 11.5px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+.rvMeta b { color: var(--ink); font-weight: 600; }
+.rvMeta button.link { margin-left: auto; font-size: 13px; }
+.rvNote { font-size: 12px; line-height: 1.4; color: var(--muted); padding: 2px 0 2px 8px; border-left: 3px solid var(--warn); }
+.rvText { white-space: pre-wrap; overflow-wrap: anywhere; }
+.rvActions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; align-items: center; }
+.rvActions textarea { flex: 1 1 100%; resize: vertical; min-height: 2.2em; }
+.rvActions button.link { margin-left: auto; }
+#reviewPane .rvEmpty { margin: 6px 10px; }
+.rvHead { display: flex; align-items: flex-start; gap: 2px; }
+.rvHead .rvWhere { flex: 1; min-width: 0; padding-top: 3px; }
+button.rvIcon { flex: none; display: inline-grid; place-items: center; width: 26px; height: 26px; padding: 0;
+                border: 1px solid transparent; border-radius: 6px; background: none; color: var(--muted); }
+button.rvIcon:hover { color: var(--ink); background: var(--bg); border-color: var(--line); }
+button.rvIcon .ic { width: 16px; height: 16px; }
+button.rvIcon.done { color: var(--ok); }
+button.rvIcon.armed { color: var(--panel); background: var(--err); border-color: var(--err); }
+.rvAvatar { --h: 200; flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%;
+            background: hsl(var(--h) 48% 44%); color: #fff; font: 600 10.5px/1 system-ui, sans-serif; }
+/* The thread's card at its text in the editor */
+.rvCard { position: absolute; z-index: 6; width: 300px; max-width: 90%; max-height: 340px; overflow: auto; padding: 8px 10px;
+          background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 8px;
+          box-shadow: var(--shadow); font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; white-space: normal; }
+.rvCardHead { display: flex; align-items: center; gap: 2px; margin-bottom: 4px; }
+.rvCardWho { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.rvCardWho b { color: var(--ink); font-weight: 600; }
+.rvCard .rvActions textarea { font: inherit; }
+.CodeMirror .cm-review-gutter { width: 18px; }
+.rvGutter { display: grid; place-items: center; height: 100%; color: var(--warn); cursor: pointer; }
+.rvGutter .ic { width: 14px; height: 14px; }
+/* Comments from the PDF: the button at a selection, and markers in the page margin */
+#pdfComment { position: absolute; z-index: 5; display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px;
+              box-shadow: var(--shadow); }
+#pdfComment .ic { width: 15px; height: 15px; }
+.rvPdfMark { position: absolute; left: 6px; z-index: 3; display: grid; place-items: center; width: 22px; height: 22px;
+             padding: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--warn);
+             box-shadow: 0 1px 3px rgba(0, 0, 0, .2); cursor: pointer; }
+.rvPdfMark:hover { border-color: var(--warn); }
+.rvPdfMark .ic { width: 14px; height: 14px; }

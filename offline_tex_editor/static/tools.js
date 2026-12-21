@@ -1,5 +1,8 @@
-// The ⚙ popover: main document, engine, compile only one chapter, draft mode, spell check, word count, shortcuts.
+// The ⚙ popover: main document, engine, compile only one chapter, draft mode, spell and grammar check, shell escape,
+// word count, shortcuts.
 import { $, el, app, state, project, api, post, setStatus, store } from './util.js';
+import { onQuit, quitEditor, stillRunning } from './quit.js';
+import { texSetup } from './setup.js';
 
 const SOURCES = {
   default: 'the default. To use XeLaTeX or LuaLaTeX, put "% !TEX program = xelatex" (or lualatex) on the first line of the main file.',
@@ -22,11 +25,37 @@ export async function refreshSettings() {
                                             : 'The main document has no \\include{…} files';
   $('draftChk').checked = !!s.draft;
   $('engineNote').textContent = `Engine: ${s.engine || 'from latexmkrc'}, ${SOURCES[s.engine_source] || s.engine_source}`;
-  $('shellNote').textContent = s.shell_escape
-    ? 'Shell escape is on (--shell-escape): this project can run programs when it compiles.'
-    : 'Shell escape is off. Packages such as minted (before v3) or svg need --shell-escape.';
+  $('shellChk').checked = !!s.shell_escape;
+  $('shellChk').disabled = !!s.shell_escape_forced;
+  $('shellNote').textContent = s.shell_escape_forced
+    ? 'Shell escape is on for every project: the editor was started with --shell-escape.'
+    : s.shell_escape
+      ? 'This project can run programs on your computer when it compiles. Turn it off unless you trust everyone who can change the project.'
+      : 'Packages such as minted (before v3) or svg need it. Only for projects you trust: it lets the project run programs on your computer when it compiles.';
   const missing = Object.entries(s.tools).filter(([, ok]) => !ok).map(([t]) => t);
   if (missing.length) $('shellNote').textContent += ` Not installed: ${missing.join(', ')}.`;
+  showGrammar(s.grammar);
+}
+
+// The Grammar panel is added to the page when it is served, so switching needs a reload to show or hide it.
+function showGrammar(g) {
+  const panel = !!$('grammarTab');
+  $('grammarChk').checked = g.on;
+  $('grammarChk').disabled = g.forced || (!g.available && !g.on);
+  const note = $('grammarNote');
+  if (g.forced) note.textContent = 'On for this run: the editor was started with --grammar.';
+  else if (!g.available) note.textContent = 'Needs the separate offline grammar checker: see "Grammar checker" in the README.';
+  else if (g.on !== panel) {
+    note.replaceChildren(g.on ? 'Reload the page to show the Grammar panel. ' : 'Reload the page to remove the Grammar panel. ',
+      el('button', { type: 'button', className: 'link', onclick: reloadPage }, 'Save and reload'));
+  } else note.textContent = g.on ? 'Suggestions are in the Grammar panel. Nothing leaves this computer.' : 'Grammar and spelling suggestions without sending your text anywhere.';
+}
+
+async function reloadPage() {
+  const comments = unsentComments();   // reloading would lose them, as quitting would
+  if (comments.length) return setStatus(`not reloaded: ${notSent(comments)}`, 'err');
+  if (await app.saveAll()) location.reload();
+  else setStatus('not reloaded: an open file could not be saved', 'err');
 }
 
 async function change(body, what) {
@@ -44,6 +73,17 @@ $('mainSelect').onchange = async () => {
 $('onlySelect').onchange = async () => { if (await change({ only: $('onlySelect').value || null }, $('onlySelect').value ? `compiling only ${$('onlySelect').value}` : 'compiling the whole document')) app.compile(); };
 $('draftChk').onchange = async () => { if (await change({ draft: $('draftChk').checked }, $('draftChk').checked ? 'draft mode: images are boxes' : 'draft mode off')) app.compile(); };
 $('spellChk').onchange = () => app.setSpellcheck($('spellChk').checked);
+$('grammarChk').onchange = () => change({ grammar: $('grammarChk').checked },
+  $('grammarChk').checked ? 'grammar checking on' : 'grammar checking off');
+$('shellChk').onchange = async () => {
+  const on = $('shellChk').checked;
+  if (on && !confirm('Allow shell escape for this project?\n\nIts LaTeX files can then run any program on your computer when they compile. '
+                     + 'Only do this for a project you trust, including everyone who can change it through Git or WebDAV.')) {
+    $('shellChk').checked = false;
+    return;
+  }
+  if (await change({ shell_escape: on, root: project.root }, on ? 'shell escape on for this project' : 'shell escape off')) app.compile();
+};
 $('spellChk').checked = store.get('spellcheck', false);
 
 $('wcBtn').onclick = async () => {
@@ -70,3 +110,40 @@ $('toolsBtn').onclick = () => $('tools').hidden ? openTools() : closeTools();
 document.addEventListener('mousedown', e => { if (!$('tools').hidden && !$('tools').contains(e.target) && e.target !== $('toolsBtn')) closeTools(); });
 
 Object.assign(app, { refreshSettings, openTools, closeTools });
+
+// Quit saves every open file, here and in the editor's other tabs; a file that cannot be saved, or a comment not sent
+// yet, keeps the editor running.
+const unsentComments = () => app.unsentComments?.() || [];
+const notSent = comments => `${listed(comments)} ${comments.length > 1 ? 'are' : 'is'} not sent yet`;
+const listed = items => items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items.at(-1)}` : items[0];
+
+onQuit({
+  // Comments not sent yet count too: they are typed text that stopping the editor would lose.
+  unsaved: () => [...app.unsaved(), ...unsentComments()],
+  async save() {
+    const files = app.unsaved();
+    if (files.length) {
+      // Another tab may have opened another project since: these files must not be written into that one.
+      const now = await api('/api/project/status');
+      if (!now.ok) return 'the editor server did not answer';
+      const name = project.root.split(/[\\/]/).filter(Boolean).pop() || 'this project';
+      if (now.root !== project.root) {
+        setStatus(`${files.join(', ')} not saved: ${name} is no longer the project open in the editor`, 'err');
+        return `${files.join(', ')} of ${name} could not be saved, since another project is open now`;
+      }
+      if (!(await app.saveAll())) return `${app.unsaved().join(', ') || files.join(', ')} could not be saved`;
+    }
+    const comments = unsentComments();
+    return !comments.length || notSent(comments);
+  },
+  hold(on) {   // no edits, and no comments, while the editor may be stopping
+    app.cm.setOption('readOnly', on);
+    for (const box of document.querySelectorAll('#reviewDraft textarea, #reviewList textarea, .rvCard textarea')) box.readOnly = on;
+  },
+});
+$('quitBtn').onclick = async () => {
+  closeTools();
+  const why = await quitEditor();
+  if (why) setStatus(stillRunning(why), 'err');
+};
+texSetup($('texSetup'));

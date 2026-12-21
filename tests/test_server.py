@@ -497,6 +497,55 @@ class FileApi(ServerCase):
         self.assertEqual(code, 200)
         self.assertEqual((self.root / 'main.tex').read_text(), 'v3')
 
+    def test_concurrent_saves_of_one_version(self):
+        # Quit in a third tab asks both editors to save. Hold the first write long enough for an unlocked second
+        # request to check the old version and reach write_source too.
+        f = self.get('/api/file?path=main.tex')[1]
+        start, writing = threading.Barrier(2), threading.Barrier(2)
+        write_source = project.write_source
+        results = {}
+
+        def slow_write(*args):
+            try:
+                writing.wait(timeout=1)
+            except threading.BrokenBarrierError:  # only one request passed the version check
+                pass
+            return write_source(*args)
+
+        def save(text):
+            start.wait(timeout=5)
+            results[text] = self.post('/api/file', dict(f, content=text))[0]
+
+        with patch.object(project, 'write_source', slow_write):
+            threads = [threading.Thread(target=save, args=(text,)) for text in ('first', 'second')]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(10)
+        self.assertEqual(sorted(results.values()), [200, 409])
+        self.assertEqual(results[(self.root / 'main.tex').read_text()], 200)
+
+    def test_conflict_with_unchanged_timestamp(self):
+        f = self.get('/api/file?path=main.tex')[1]
+        self.assertEqual(self.post('/api/file', dict(f, content='first'))[0], 200)
+        os.utime(self.root / 'main.tex', (f['mtime'], f['mtime']))
+        self.assertEqual(self.post('/api/file', dict(f, content='second'))[0], 409)
+        self.assertEqual((self.root / 'main.tex').read_text(), 'first')
+
+    def test_project_switch_refuses_pending_save_even_when_forced(self):
+        f = self.get('/api/file?path=main.tex')[1]
+        self.assertEqual(f['root'], str(self.root))
+        other = self.root.parent / 'other'
+        shutil.copytree(self.root, other)
+        with patch.object(server, 'NO_INITIAL_COMPILE', True), patch.object(server, 'remember_project'):
+            server.activate_project(other)
+        for force in (False, True):
+            code, error, _ = self.post('/api/file', dict(f, content='wrong project', force=force))
+            self.assertEqual(code, 409)
+            self.assertTrue(error['reload'])
+        for root in (self.root, other):
+            self.assertEqual(project.read_source(root / 'main.tex')[0], f['content'])
+
     def test_line_endings_and_encoding_survive_a_save(self):
         write(self.root, {'win.tex': b'a\r\nb\r\n', 'old.tex': 'caf\xe9\n'.encode('latin-1')})
         f = self.get('/api/file?path=win.tex')[1]

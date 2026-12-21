@@ -8,11 +8,16 @@ import shutil
 import time
 from pathlib import Path
 
+from . import launcher
+
 EDITABLE = {'.tex', '.bib', '.sty', '.cls', '.bst', '.md', '.txt', '.csv', '.py', '.sh', '.tikz', '.bbx', '.cbx',
             '.lbx', '.dtx', '.ins', '.ltx', '.cfg', '.def', '.clo'}
 EDITABLE_NAMES = {'.latexmkrc', 'latexmkrc'}
 ASSETS = {'.png', '.jpg', '.jpeg', '.gif', '.pdf', '.eps', '.svg', '.webp', '.tif', '.tiff', '.bmp'}
 SKIP_DIRS = {'build', '.git', '.venv', 'venv', '__pycache__', 'node_modules', '.editor-trash'}
+# Review comments (comments.py). The folder is hidden, kept out of the file list, and synced over WebDAV file by file.
+COMMENTS_DIR = '.comments'
+COMMENT_FILE = re.compile(r'\.comments/\d{8}-[0-9a-f]{8}/(?:thread|\d{8}T\d{9}Z-[0-9a-f]{4})\.json')
 ENGINES = ('pdflatex', 'xelatex', 'lualatex')
 ENGINE_ALIASES = {'pdftex': 'pdflatex', 'latex': 'pdflatex', 'xetex': 'xelatex', 'luatex': 'lualatex',
                   'xelatexmk': 'xelatex', 'lualatexmk': 'lualatex', 'pdflatexmk': 'pdflatex'}
@@ -43,14 +48,38 @@ def walk(root):
 
 
 def list_dirs(root):
-    """Every folder (also empty ones) as POSIX paths relative to root, skipping build/, .git/ and the like."""
-    return [(d / x).relative_to(root).as_posix() for d, dirs, _ in _walk(root) for x in dirs]
+    """Every folder (also empty ones) as POSIX paths relative to root, skipping build/, .git/ and the like, and the
+    review comments' folder."""
+    return [rel for d, dirs, _ in _walk(root) for x in dirs for rel in [(d / x).relative_to(root).as_posix()]
+            if not in_comments(rel)]
+
+
+def in_comments(rel):
+    """Whether rel is the review comments' folder at the root or inside it. Any spelling: on Windows and macOS,
+    .Comments/ is the same folder."""
+    return rel.split('/', 1)[0].lower() == COMMENTS_DIR
+
+
+def is_comment_file(rel):
+    """A file of a review comment, which WebDAV syncs although it is not a source file."""
+    return bool(COMMENT_FILE.fullmatch(rel))
+
+
+def comment_files(root):
+    """The review comments' files, as POSIX paths relative to root."""
+    base = root / COMMENTS_DIR
+    if not base.is_dir():
+        return []
+    return [rel for p, rel in walk(base) for rel in [f'{COMMENTS_DIR}/{rel}'] if is_comment_file(rel)]
 
 
 def list_files(root):
-    """(editable sources, assets such as images), as POSIX paths relative to root."""
+    """(editable sources, assets such as images), as POSIX paths relative to root. Nothing in the review comments'
+    folder, not even a .txt or .png someone put there."""
     files, assets = [], []
     for p, rel in walk(root):
+        if in_comments(rel):
+            continue
         if is_editable(p):
             files.append(rel)
         elif p.suffix.lower() in ASSETS:
@@ -72,7 +101,9 @@ def read_source(p):
 
 
 def write_source(p, text, encoding='utf-8'):
-    p.write_bytes(text.encode(encoding if encoding in ('utf-8', 'latin-1') else 'utf-8'))
+    raw = text.encode(encoding if encoding in ('utf-8', 'latin-1') else 'utf-8')
+    p.write_bytes(raw)
+    return raw
 
 
 def trash(root, p, stamp=None):
@@ -181,6 +212,9 @@ def new_project(root, template):
     taken = [name for name in files if (root / name).exists()]
     if taken:
         raise ValueError(f'{" and ".join(taken)} already in {root}; nothing was written')
+    # Only after validating the destination: a failed --new must not revoke an existing project's permission.
+    # Clear a deleted project's grant before writing the first file, including for an explicit --root.
+    launcher.allow_shell_escape(root, False)
     for name, content in files.items():
         (root / name).write_bytes(content.encode('utf-8'))
     return f'Started {root / "main.tex"} from the {template} template'
