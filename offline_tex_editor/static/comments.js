@@ -500,7 +500,10 @@ async function markPdf() {
     page.append(mark);
   }
 }
-app.onPdfShown = () => { pdfSpots.clear(); hidePdfButton(); markPdf(); };
+app.onPdfShown = same => {   // same: the PDF that was there already, at another size
+  if (!same) pdfSpots.clear();
+  hidePdfButton(); markPdf();
+};
 
 $('reviewAdd').onclick = startComment;
 $('reviewFilter').onchange = render;

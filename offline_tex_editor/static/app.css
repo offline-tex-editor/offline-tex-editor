@@ -343,8 +343,23 @@ kbd { font: 11px ui-monospace, monospace; border: 1px solid var(--line); border-
 
 /* PDF */
 #pdfPane { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-#pdfWrap { flex: 1; background: var(--pdfbg); overflow: auto; position: relative; min-height: 0; }
-#pdf { padding: 12px 0; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+/* Room for the scroll bar at all times: pages fit to the width must not get wider when it goes, which can bring it
+   back. Two fingers zoom the PDF (pdfview.js), not the page. */
+#pdfWrap { flex: 1; background: var(--pdfbg); overflow: auto; scrollbar-gutter: stable; touch-action: pan-x pan-y;
+           position: relative; min-height: 0; }
+/* As wide as the pages, so those zoomed wider than the pane can be scrolled to their left edge too (a centered flex
+   item that overflows is cut off there). */
+#pdf { padding: 12px; display: flex; flex-direction: column; align-items: center; gap: 12px; width: max-content;
+       min-width: 100%; box-sizing: border-box; }
+/* While zooming: the images stretch with the pages, and what is placed on them waits for the new size. */
+#pdf.zooming canvas { width: 100% !important; height: 100% !important; }
+#pdf.zooming :is(.textLayer, .mark, .rvPdfMark), #pdf.zooming ~ #pdfComment { display: none; }
+#zoomBar { display: inline-flex; }
+#zoomBar button { border-radius: 0; margin: 0; }
+#zoomBar button + button { border-left-width: 0; }
+#zoomBar button:first-child { border-radius: 6px 0 0 6px; }
+#zoomBar button:last-child { border-radius: 0 6px 6px 0; }
+#zoomFit { min-width: 52px; font-variant-numeric: tabular-nums; }
 .page { position: relative; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
 .page canvas { display: block; }
 .pageError { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px;

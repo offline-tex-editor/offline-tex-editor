@@ -244,7 +244,10 @@ TeX installation, so reports are welcome.
 **The PDF**
 - [Split and Separate views](#view-options): keep the editor and PDF side by side, or switch between
   Editor and PDF tabs without losing unsaved edits or scroll positions
-- Preview that keeps its scroll position across recompiles; zoom and page navigation
+- Preview that keeps its scroll position and zoom across recompiles; page navigation
+- Zoom the PDF, not the whole page: pinch on a touchpad or touch screen, or Ctrl/Cmd+scroll, with the pointer on the
+  PDF; the spot under the pointer stays in place. − and + in the top bar step from 25% to 400%, and the percentage
+  between them fits the page width again
 - Dark PDF pages: use the document icon in the top bar to toggle, and the adjacent selector to choose from
   37 dark and eight warm beige palettes, Classic Light, classic inversion, or Match editor. Pictures are recolored
   too; downloaded PDFs are unchanged
@@ -625,6 +628,7 @@ opening a source file, double-clicking the PDF, or showing an edit conflict reve
 | Ctrl/Cmd+Enter | Recompile |
 | Ctrl/Cmd+J | Show the cursor position in the PDF |
 | Double-click the PDF | Jump to the source |
+| Ctrl/Cmd+=, Ctrl/Cmd+−, Ctrl/Cmd+0 | Zoom the PDF in, out, or to fit the width, when the pointer is on it or you clicked it last. While you type in the editor, they zoom the browser's page as usual |
 | Ctrl+Space | Complete a command, label or citation key |
 | Ctrl/Cmd+/ | Comment or uncomment lines |
 | Ctrl/Cmd+B, Ctrl/Cmd+I | Put the selection in `\textbf{}` or `\textit{}`, or take it out again |

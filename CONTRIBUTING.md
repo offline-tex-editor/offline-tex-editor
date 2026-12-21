@@ -122,6 +122,12 @@ freed, the PDF is loaded once at start-up, find still reaches a page that is far
 tab is hidden shows up when it is opened, and a search or a jump to the next match during a reload is kept. It requires Playwright, Chromium and `latexmk`/`pdflatex`; set
 `LONG_TEST_PORT` to change its test port (9025 by default).
 
+`node tests/zoom.browser.cjs` checks zooming the PDF with the buttons, the keys, Ctrl+scroll, a touchpad pinch and a
+two-finger touch pinch (both sent through Chrome's own input): none zooms the page itself, the spot under the pointer
+stays in place, the PDF is not downloaded again, and no page in view goes blank. The keys are left to the browser
+while the editor has the focus. Find, a recompile during a zoom, another view mode and a reload keep working. It
+requires Playwright, Chromium and `pdflatex`; set `ZOOM_TEST_PORT` to change its test port (9023 by default).
+
 The Python tests start the real server on a free port against temporary projects; `tests/test_webdav.py` also runs
 a small WebDAV server of its own. Tests that need `git`, `latexmk`/`synctex`, `xelatex`, `biber`, `texcount` or
 `latexdiff` are skipped when those are missing; CI installs them all.

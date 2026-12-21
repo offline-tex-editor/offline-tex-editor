@@ -11,22 +11,32 @@ const OPEN = { isEvalSupported: false };
 
 const pdf = { mtime: null, rendering: false, failures: 0 };
 app.pdf = pdf;
-let zoom = store.get('zoom', 1.0);
+// Zoom is relative to the pane's width: 1 fits the page width.
+const MIN_ZOOM = 0.25, MAX_ZOOM = 4;
+const STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4];
+const clampZoom = z => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number.isFinite(z) ? z : 1));
+let zoom = clampZoom(store.get('zoom', 1));
 // As in pdf.js's own viewer, only the pages in view and next to it are drawn, one at a time: drawing every page of
 // a 70-page paper kept the editor busy for many seconds after each compile, and scrolling stuttered meanwhile.
 // Pages more than KEEP pages away from the view lose their canvas again (KEEP_ZOOMED zoomed in past ZOOMED, where
-// each canvas is bigger), so memory stays bounded however long the document is.
-const KEEP = 8, KEEP_ZOOMED = 3, ZOOMED = 1.5;
+// each canvas is bigger), and a canvas has at most MAX_CANVAS_PIXELS pixels (past that, a page is drawn less sharp),
+// so memory stays bounded however long the document is and however far it is zoomed.
+const KEEP = 8, KEEP_ZOOMED = 3, ZOOMED = 1.5, MAX_CANVAS_PIXELS = 16777216;
+const GAP = 12;   // above, between and below the pages, as #pdf in app.css
 
-// The PDF on screen: pages, their elements and scales, and per page the draw promise, the indexed text and the
-// text layer's spans. A recompile builds a new view, so work for an old one checks `v === view` and stops.
+// The PDF on screen: pages, their elements, scales and places (at), and per page the draw promise, the indexed text
+// and the text layer's spans. A recompile, another zoom or another pane width builds a new view, so work for an old
+// one checks `v === view` and stops.
 let view = null;
-let loading = null, renderedWidth = 0, renderedZoom = zoom;
+let loading = null;
 // A new PDF (a compile, another program) arrived while the pane was hidden: it is loaded when the pane is shown
 // again, and before Find, SyncTeX or the page number use the view.
 let stale = false;
-function newView(doc, pages, els, scales, zoomLevel) {
-  const v = { doc, pages, els, scales, zoom: zoomLevel, drawn: new Map(), gen: [], busy: false, tasks: [], current: -1,
+function newView(doc, pages, width, zoomLevel) {
+  const base = pages.map(page => page.getViewport({ scale: 1 }));
+  const els = pages.map((_, i) => el('div', { className: 'page', dataset: { page: i + 1 } }));
+  const scales = base.map(b => (width - 28) / b.width * zoomLevel);
+  const v = { doc, pages, base, els, scales, width, zoom: zoomLevel, at: [], drawn: new Map(), gen: [], busy: false, tasks: [], current: -1,
               layers: new Map(), placeholders: new Set(), text: new Map(),
               textReady: [], textDivs: [], painted: [] };
   v.draw = i => {
@@ -47,11 +57,26 @@ function newView(doc, pages, els, scales, zoomLevel) {
     if (!v.layers.has(i)) v.layers.set(i, addText(v, i, v.drawn.get(i)).catch(() => {}));
     return v.layers.get(i);
   };
+  sizePages(v, zoomLevel);
   return v;
 }
 
+// Size the pages for zoom z, and note where each one is in the pane: reading that from the page instead would make
+// the browser lay the pane out again on every scroll frame.
+function sizePages(v, z) {
+  let top = GAP;
+  v.at = v.els.map((e, i) => {
+    const scale = v.scales[i] * z / v.zoom, width = v.base[i].width * scale, height = v.base[i].height * scale;
+    e.style.width = width + 'px'; e.style.height = height + 'px';
+    const at = { top, bottom: top + height, width, height };
+    top += height + GAP;
+    return at;
+  });
+}
+
 async function drawPage(v, i) {
-  const page = v.pages[i], scale = v.scales[i], vp = page.getViewport({ scale }), dpr = window.devicePixelRatio || 1;
+  const page = v.pages[i], scale = v.scales[i], vp = page.getViewport({ scale });
+  const dpr = Math.min(window.devicePixelRatio || 1, Math.sqrt(MAX_CANVAS_PIXELS / (vp.width * vp.height)));
   const gen = v.gen[i], c = el('canvas');
   c.width = vp.width * dpr; c.height = vp.height * dpr; c.style.width = vp.width + 'px'; c.style.height = vp.height + 'px';
   // A canvas in GPU memory makes pdf.js several times slower (it reads pixels back while drawing), so pdf.js's
@@ -103,70 +128,44 @@ function pageText(v, i) {
   return v.text.get(i);
 }
 
+// Load the compiled PDF (again) and show it.
 export function loadPdf() {
-  const width = $('pdfWrap').clientWidth, renderZoom = zoom;
+  const width = $('pdfWrap').clientWidth;
   if ($('pdfPane').hidden || width <= 28) { stale = true; return Promise.resolve(); }
   if (loading) return loading;
   stale = false;
-  loading = renderPdf(width, renderZoom).finally(() => {
+  loading = renderPdf(width, zoom).finally(() => {
     loading = null; pdf.rendering = false;
-    if (!$('pdfPane').hidden && (width !== $('pdfWrap').clientWidth || renderZoom !== zoom)) refitPdf();
+    if (view && !fits(view)) refitNow();   // resized or zoomed meanwhile
   });
   return loading;
 }
 
 async function renderPdf(width, renderZoom) {
   pdf.rendering = true;
-  // Where the view is, as a share of the PDF's height. The new PDF opens where the view is when it replaces the old
-  // one, not where it was when loading started: the view can move meanwhile (a scroll, or Find going to a match).
+  // The spot at the top of the view. The new PDF opens where the view is when it replaces the old one, not where it
+  // was when loading started: the view can move meanwhile (a scroll, a zoom, or Find going to a match).
   const wrap = $('pdfWrap');
-  let keepTop = wrap.scrollTop / Math.max(1, wrap.scrollHeight);
-  const where = () => $('pdfPane').hidden ? keepTop : wrap.scrollTop / Math.max(1, wrap.scrollHeight);
+  let spot = null;
+  const look = () => { if (view && !$('pdfPane').hidden) spot = spotAt(view, wrap.clientWidth / 2, 0); return spot; };
+  look();
   try {
     const res = await fetch('/pdf?t=' + Date.now());
     if (!res.ok) { pdf.rendering = false; if (res.status === 404 && !view) $('pdfEmpty').textContent = 'No PDF yet — press Recompile.'; return; }
     const data = await res.arrayBuffer();
     const doc = await pdfjsLib.getDocument({ data, ...OPEN }).promise;
-    const box = $('pdf'), frag = document.createDocumentFragment(), els = [], scales = [], heights = [];
-    const avail = width - 28;
     // 1) lay out every page (cheap), 2) draw the pages that will be in view before swapping, so a recompile does
     // not flash blank pages, 3) swap, 4) draw the pages near the view as it scrolls.
     const pages = await Promise.all(Array.from({ length: doc.numPages }, (_, i) => doc.getPage(i + 1)));
-    pages.forEach((page, i) => {
-      const base = page.getViewport({ scale: 1 }), scale = (avail / base.width) * renderZoom, vp = page.getViewport({ scale });
-      const div = el('div', { className: 'page', dataset: { page: i + 1 } });
-      div.style.width = vp.width + 'px'; div.style.height = vp.height + 'px';
-      frag.appendChild(div); els.push(div); scales.push(scale); heights.push(vp.height + 12);
-    });
-    const v = newView(doc, pages, els, scales, renderZoom);
-    const total = heights.reduce((a, h) => a + h, 12);
-    let first = 0, last = 0;
+    const v = newView(doc, pages, width, renderZoom);
     for (let tries = 0; tries < 3; tries++) {   // the view moved while they were drawn: draw the pages now in view
-      keepTop = where();
-      const target = keepTop * total;
-      let y = 12; first = 0;
-      while (first < pages.length - 1 && y + heights[first] <= target) y += heights[first++];
-      last = first;
-      while (last < pages.length - 1 && y + heights[last] < target + wrap.clientHeight) y += heights[last++];
+      const top = wrap.scrollTop, [first, last] = inView(v, topOf(v, look()));
       for (let i = first; i <= last; i++) await v.draw(i);
-      if (where() === keepTop) break;
+      if (wrap.scrollTop === top) break;
     }
-    keepTop = where();
+    look();
     const old = view;
-    // Resized (another view mode, a dragged splitter) or zoomed: until they are drawn again, the pages around the
-    // view show their old image stretched to the new size, instead of nothing.
-    if (old && old.pages.length === pages.length && (width !== renderedWidth || renderZoom !== renderedZoom))
-      for (const i of old.drawn.keys()) {
-        const c = old.els[i].querySelector('canvas');
-        if (!c || v.drawn.has(i) || i < first - KEEP_ZOOMED || i > last + KEEP_ZOOMED) continue;
-        c.style.width = c.style.height = '100%'; els[i].prepend(c); v.placeholders.add(i);
-      }
-    old?.tasks.forEach(t => t?.cancel());
-    box.replaceChildren(frag); view = v;
-    app.onPdfShown?.();
-    renderedWidth = width; renderedZoom = renderZoom;
-    wrap.scrollTop = keepTop * wrap.scrollHeight;
-    $('pageCount').textContent = doc.numPages; updatePageNum();
+    show(v, spot);
     const s = await api('/api/status'); pdf.mtime = s.pdf_mtime; pdf.failures = 0;
     pdf.rendering = false;
     old?.doc.destroy();   // free the previous document in the pdf.js worker
@@ -177,6 +176,40 @@ async function renderPdf(width, renderZoom) {
     if (++pdf.failures >= 3) { console.error('PDF render failed', e); setStatus('PDF render failed: ' + e.message, 'err'); }
   }
   pdf.rendering = false;
+}
+
+// The PDF on screen at another zoom or pane width: the same document laid out again, without downloading it.
+function relayout() {
+  const wrap = $('pdfWrap'), old = view;
+  if ($('pdfPane').hidden || wrap.clientWidth <= 28) return;   // shown again: refitNow
+  const v = newView(old.doc, old.pages, wrap.clientWidth, zoom);
+  v.text = old.text; v.textReady = old.textReady;   // the same text, so Find's matches stay right too
+  show(v, spotAt(old, wrap.clientWidth / 2, 0));
+  if (find.view === old) find.view = v;
+  // A search, or a jump to a match, that had not finished on the old view goes on in this one.
+  if (find.pending || (find.query && find.view !== v)) runFind(false);
+  drawNear(v);
+}
+
+// Put a view on screen in place of the old one, with the spot at the top of the pane.
+function show(v, spot) {
+  const old = view, same = old?.doc === v.doc;
+  // Resized (another view mode, a dragged splitter) or zoomed: until they are drawn again, the pages around the
+  // view show their old image stretched to the new size, instead of nothing.
+  if (same) {
+    const [first, last] = inView(v, topOf(v, spot));
+    for (const i of new Set([...old.drawn.keys(), ...old.placeholders])) {
+      const c = old.els[i].querySelector('canvas');
+      if (!c || i < first - KEEP_ZOOMED || i > last + KEEP_ZOOMED) continue;
+      c.style.width = c.style.height = '100%'; v.els[i].prepend(c); v.placeholders.add(i);
+    }
+  }
+  old?.tasks.forEach(t => t?.cancel());
+  $('pdf').replaceChildren(...v.els); view = v;
+  stretch(zooming.to ?? zoom);   // zoomed while this view was loading
+  app.onPdfShown?.(same);
+  if (spot) goToSpot(v, spot, $('pdfWrap').clientWidth / 2, 0);
+  $('pageCount').textContent = v.pages.length; updatePageNum();
 }
 
 // The main document changed: forget the old PDF.
@@ -215,57 +248,190 @@ export async function pdfFacts() {
   } finally { doc.destroy(); }
 }
 
-$('zoomIn').onclick = () => { app.showPdf(); zoom = Math.min(4, zoom * 1.15); store.set('zoom', zoom); loadPdf(); };
-$('zoomOut').onclick = () => { app.showPdf(); zoom = Math.max(0.3, zoom / 1.15); store.set('zoom', zoom); loadPdf(); };
+// ---------- zoom ----------
+// A spot in the PDF: on which page, how far across and down it (as shares of its size), and how far above or below
+// it, for a spot between two pages. (x, y) is a place in the pane, from its top left corner.
+function spotAt(v, x, y) {
+  const wrap = $('pdfWrap'), across = wrap.scrollLeft + x, down = wrap.scrollTop + y;
+  let page = v.at.findIndex(p => p.bottom + GAP / 2 > down);
+  if (page < 0) page = v.at.length - 1;
+  const p = v.at[page], inside = Math.min(Math.max(down, p.top), p.bottom);
+  return { page, fx: (across - v.els[page].offsetLeft) / p.width, fy: (inside - p.top) / p.height, beside: down - inside };
+}
+// How far down the pane's contents a spot is (the last page, if the PDF got shorter).
+function topOf(v, spot) {
+  if (!spot) return 0;
+  const p = v.at[Math.min(spot.page, v.at.length - 1)];
+  return p.top + spot.fy * p.height + spot.beside;
+}
+// Scroll so that the spot is at (x, y) in the pane.
+function goToSpot(v, spot, x, y) {
+  const wrap = $('pdfWrap'), page = Math.min(spot.page, v.at.length - 1);
+  wrap.scrollTop = topOf(v, spot) - y;
+  wrap.scrollLeft = v.els[page].offsetLeft + spot.fx * v.at[page].width - x;
+}
+
+// While a pinch or Ctrl+scroll goes on, the pages on screen only change size, their images stretched (blurry for a
+// moment), with the spot under the pointer kept in place. A short pause after the last step draws them at the new zoom.
+// to: the zoom so far, or null. spot: what is kept at (x, y). top, left: where that scrolled the pane.
+const zooming = { to: null, timer: 0, spot: null, x: 0, y: 0, top: 0, left: 0 };
+function stretch(z) {
+  sizePages(view, z);
+  $('pdf').classList.toggle('zooming', z !== view.zoom);
+}
+// from: where (x, y) was a moment ago, when the spot moves with it, as with two fingers. Otherwise another (x, y) is
+// about another spot.
+function zoomTo(z, x, y, { delay = 180, from = null } = {}) {
+  const wrap = $('pdfWrap'), g = zooming;
+  if (!view || $('pdfPane').hidden) return;
+  const scrolled = wrap.scrollTop !== g.top || wrap.scrollLeft !== g.left, moved = !from && (x !== g.x || y !== g.y);
+  if (g.to === null || scrolled || moved) g.spot = spotAt(view, ...(from || [x, y]));
+  g.to = clampZoom(z);
+  stretch(g.to);
+  goToSpot(view, g.spot, x, y);
+  Object.assign(g, { x, y, top: wrap.scrollTop, left: wrap.scrollLeft });
+  showZoom(g.to);
+  clearTimeout(g.timer); g.timer = setTimeout(commitZoom, delay);
+}
+const zoomBy = (factor, x, y, options) => zoomTo((zooming.to ?? zoom) * factor, x, y, options);
+// Draw the pages at the zoom that a pinch, scroll or button has reached, now rather than after the pause.
+function commitZoom() {
+  if (zooming.to === null) return;
+  clearTimeout(zooming.timer);
+  zoom = zooming.to; zooming.to = null; store.set('zoom', zoom);
+  refitNow();
+}
+function showZoom(z) {
+  $('zoomFit').textContent = Math.round(z * 100) + '%';
+  $('zoomOut').disabled = z <= MIN_ZOOM; $('zoomIn').disabled = z >= MAX_ZOOM;
+}
+showZoom(zoom);
+// The buttons and keys zoom around the middle of the pane.
+function zoomFromBar(z) {
+  app.showPdf();
+  const wrap = $('pdfWrap');
+  if (view) zoomTo(z, wrap.clientWidth / 2, wrap.clientHeight / 2, { delay: 100 });
+  else { zoom = clampZoom(z); store.set('zoom', zoom); showZoom(zoom); }   // for the first PDF
+}
+// From step to step: …, 90%, 100%, 110%, 125%, …
+function zoomStep(up) {
+  const z = zooming.to ?? zoom;
+  zoomFromBar(up ? STEPS.find(s => s > z * 1.01) ?? MAX_ZOOM : STEPS.findLast(s => s < z / 1.01) ?? MIN_ZOOM);
+}
+$('zoomIn').onclick = () => zoomStep(true);
+$('zoomOut').onclick = () => zoomStep(false);
+$('zoomFit').onclick = () => zoomFromBar(1);
+
+// Pinching on a touchpad arrives as wheel events with ctrlKey set (Chrome, Edge, Firefox), as does Ctrl+scroll: zoom
+// the PDF, not the whole page. A pinch sends many small steps, a mouse wheel few large ones (limited per step).
+const pane = $('pdfPane');
+const inPane = e => { const r = $('pdfWrap').getBoundingClientRect();
+                      return [Math.min(Math.max(e.clientX - r.left, 0), r.width), Math.min(Math.max(e.clientY - r.top, 0), r.height)]; };
+// A flick keeps scrolling for a while after the fingers left the touchpad. Pressing Ctrl meanwhile (for Ctrl+S, say)
+// must not turn the rest of it into a zoom; a pinch right after scrolling, where no key is down, must.
+const wheel = { last: 0, scrolling: false, key: false };
+for (const type of ['keydown', 'keyup'])
+  document.addEventListener(type, e => { wheel.key = e.ctrlKey || e.metaKey; }, true);
+window.addEventListener('blur', () => { wheel.key = false; });
+pane.addEventListener('wheel', e => {
+  const goesOn = e.timeStamp - wheel.last < 150;
+  wheel.last = e.timeStamp;
+  if (!e.ctrlKey && !e.metaKey) { wheel.scrolling = true; return; }
+  e.preventDefault();
+  wheel.scrolling &&= goesOn && wheel.key;
+  const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1);
+  if (dy && !wheel.scrolling) zoomBy(Math.exp(-Math.max(-25, Math.min(25, dy)) / 100), ...inPane(e));
+}, { passive: false });
+// Two fingers on a touch screen. One finger scrolls as usual.
+const fingers = ([a, b]) => ({ apart: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY),
+                               clientX: (a.clientX + b.clientX) / 2, clientY: (a.clientY + b.clientY) / 2 });
+let pinch = null;   // where the two fingers were last
+const touched = e => { pinch = e.touches.length === 2 ? fingers(e.touches) : null; };
+for (const type of ['touchstart', 'touchend', 'touchcancel']) pane.addEventListener(type, touched, { passive: true });
+pane.addEventListener('touchmove', e => {
+  if (!pinch) return;
+  if (e.cancelable) e.preventDefault();
+  const now = fingers(e.touches);
+  if (pinch.apart && now.apart) zoomBy(now.apart / pinch.apart, ...inPane(now), { from: inPane(pinch) });
+  pinch = now;
+}, { passive: false });
+// Safari sends events of its own for a touchpad pinch (on a touch screen, besides the touches above).
+let safari = 1;
+pane.addEventListener('gesturestart', e => { e.preventDefault(); safari = e.scale; });
+pane.addEventListener('gesturechange', e => {
+  e.preventDefault();
+  if (!pinch) zoomBy(e.scale / safari, ...inPane(e));
+  safari = e.scale;
+});
+pane.addEventListener('gestureend', e => e.preventDefault());
+
+// Ctrl/Cmd with = (or +), - and 0 zoom the PDF when it is what you are working in. While you type in the editor, or
+// in a box outside the PDF, they zoom the browser's page as usual, wherever the pointer is.
+let pointed = false, clicked = false;
+pane.addEventListener('pointerenter', () => { pointed = true; });
+pane.addEventListener('pointerleave', () => { pointed = false; });
+document.addEventListener('pointerdown', e => { clicked = pane.contains(e.target); }, true);
+function keysZoomPdf() {
+  const at = document.activeElement;
+  if (pane.contains(at) || $('zoomBar').contains(at)) return true;
+  if (at?.matches('input, textarea, select, [contenteditable]')) return false;
+  return pointed || clicked || $('editorWrap').hidden;
+}
+document.addEventListener('keydown', e => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.defaultPrevented) return;
+  if (pane.hidden || !$('diffView').hidden || !$('preview').hidden || !keysZoomPdf()) return;
+  if (e.key === '=' || e.key === '+') zoomStep(true);
+  else if (e.key === '-' || e.key === '_') zoomStep(false);
+  else if (e.key === '0' || (e.code === 'Digit0' && !e.shiftKey)) zoomFromBar(1);   // Digit0: à on a French keyboard
+  else return;
+  e.preventDefault();
+});
+
 // The pane changed size. Nothing to do if its width did not change (the observer also fires once at start-up).
 // While a splitter is dragged, refitPdf waits for the size to settle; a switch of view mode refits at once.
+const fits = v => v.width === $('pdfWrap').clientWidth && v.zoom === zoom;
 function refitNow() {
-  if (pdf.rendering) refitPdf();
-  else if (!view || stale || $('pdfWrap').clientWidth !== renderedWidth || zoom !== renderedZoom) loadPdf();
+  if (!view || stale) loadPdf();
+  else if (!fits(view)) relayout();
   else drawNear(view);
 }
 const refitPdf = debounce(refitNow, 300);
 window.addEventListener('resize', refitPdf);
 new ResizeObserver(refitPdf).observe($('pdfWrap'));
 
+// The newest PDF, at the pane's size now.
 async function ensurePdf() {
-  if (!view || pdf.rendering || stale || renderedWidth !== $('pdfWrap').clientWidth) await loadPdf();
-  // A tab/size change may have happened during an earlier render.
-  if (view && renderedWidth !== $('pdfWrap').clientWidth) await loadPdf();
+  commitZoom();
+  if (!view || loading || stale) await loadPdf();
+  if (view && !fits(view)) relayout();
 }
 
 // ---------- page number ----------
 const pageEls = () => view ? view.els : [];
 function updatePageNum() {
   if (!view || !view.els.length || document.activeElement === $('pageNum')) return;
-  const wrap = $('pdfWrap'), mid = wrap.scrollTop + wrap.clientHeight / 2, at = bounds(view);
+  const wrap = $('pdfWrap'), mid = wrap.scrollTop + wrap.clientHeight / 2;
   let cur = 1;
-  for (let i = 0; i < at.length; i++) { if (at[i][0] <= mid) cur = i + 1; else break; }
+  while (cur < view.at.length && view.at[cur].top <= mid) cur++;
   $('pageNum').value = cur;
 }
 let pageT, lastScroll = 0;
 $('pdfWrap').addEventListener('scroll', () => { lastScroll = performance.now(); if (!pageT) pageT = requestAnimationFrame(() => { pageT = 0; updatePageNum(); if (view) drawNear(view); }); });
 
-// Where each page starts and ends in the pane. A view's page sizes never change, so they are measured once:
-// reading offsetTop after a page was drawn makes the browser lay out the pane again, on every scroll frame.
-function bounds(v) {
-  const measure = () => v.els.map(e => [e.offsetTop, e.offsetTop + e.offsetHeight]);
-  if (!v.bounds && v.els[0].offsetParent) v.bounds = measure();   // not while the pane is hidden
-  return v.bounds || measure();
-}
-// The first and last page in view.
-function inView(v) {
-  const wrap = $('pdfWrap'), top = wrap.scrollTop, bottom = top + wrap.clientHeight, at = bounds(v);
-  let a = at.findIndex(([, end]) => end >= top);
+// The first and last page in view, or in view once the pane is scrolled to top.
+function inView(v, top = $('pdfWrap').scrollTop) {
+  const bottom = top + $('pdfWrap').clientHeight, at = v.at;
+  let a = at.findIndex(p => p.bottom >= top);
   if (a < 0) a = at.length - 1;
   let b = a;
-  while (b + 1 < at.length && at[b + 1][0] <= bottom) b++;
+  while (b + 1 < at.length && at[b + 1].top <= bottom) b++;
   return [a, b];
 }
 // Forget the canvases of pages far from the view, then draw the pages in view and next to it, one at a time and
 // the most useful first, picked again after each page: scrolling past pages does not pile up work for them.
 function drawNear(v) {
-  if (v !== view || !v.els.length || $('pdfPane').hidden) return;   // shown again: refitPdf calls this
+  // Shown again, or zoomed: refitNow calls this.
+  if (v !== view || !v.els.length || $('pdfPane').hidden || zooming.to !== null) return;
   const [a, b] = inView(v), keep = v.zoom > ZOOMED ? KEEP_ZOOMED : KEEP;
   // The page Find is jumping to is far from the view until the jump scrolls there: keep it.
   const goal = find.goal?.v === v ? find.goal.page : -1, far = i => (i < a - keep || i > b + keep) && i !== goal;
@@ -447,6 +613,7 @@ function showFindCount() {
 // it; otherwise (a recompile) keep the current match number and leave the view where it is, unless the user asked
 // to go to a match that the new PDF replaced the view before reaching (find.pending).
 async function runFind(jump) {
+  if (jump) commitZoom();
   const run = ++find.run;
   if (jump) {
     find.pending = 'search';
@@ -472,6 +639,7 @@ async function runFind(jump) {
   if (go && matches.length) gotoMatch(find.cur);
 }
 async function gotoMatch(n) {
+  commitZoom();
   const v = find.view, total = find.matches.length; if (!v || v !== view || !total) return;
   const old = find.matches[find.cur]; find.cur = (n + total) % total;
   const m = find.matches[find.cur]; showFindCount();
