@@ -319,6 +319,9 @@ TeX installation, so reports are welcome.
 - The first time, the editor asks to add `\usepackage{changes}` and a `\definechangesauthor` line with your name to
   the main file's preamble. A **Suggesting** switch beside the file tabs shows that the mode is on; click it to turn
   it off
+- The `changes` package comes with TeX Live, MacTeX and MiKTeX (on Debian and Ubuntu it is in `texlive-latex-extra`).
+  Whoever compiles the project needs it while the preamble loads it: co-authors, and a journal or arXiv that
+  compiles your source
 - Edit as usual: Backspace and Delete keep growing the same deletion, typing on continues your addition, and your own
   suggested text can be changed freely. Where the markup would break the build (inside a `\label` or `\cite`, an
   optional argument, `\verb`, after `^` or `_`, in the preamble, or in someone else's suggestion), the edit is refused
@@ -326,11 +329,17 @@ TeX installation, so reports are welcome.
 - Suggestions are coloured in the editor. Click one to accept (✓) or reject (✕) it there; the Review panel lists them
   all by file, with **Accept all** and **Reject all** for each file. Accepting and rejecting edit the open file: save
   to keep the result, or press Ctrl/Cmd+Z to undo it
+- Undo and redo work on suggestions as usual, and stop where you turned suggesting on (or where the file was loaded
+  from disk while it was on), since undoing further would change the text without marking it. The status line says
+  so; undoing again turns suggesting mode off first. That includes undoing the lines it added to the preamble
 - In a team, suggestions sync like any other edit. Two people who start suggesting before they sync both add their
   author line; a WebDAV sync, or a pull in the Git panel, keeps both lines instead of reporting a conflict. When a
   sync does stop with a conflict in the text, your edits in the conflict (`<<<<<<<` … `>>>>>>>`) are not marked, so you
   can keep the right side with suggesting still on
-- `\usepackage[final]{changes}` hides the marks in the PDF, for example for a submission
+- For a clean submission, accept or reject every suggestion (**Accept all** or **Reject all** for each file) and save,
+  then take `\usepackage{changes}` and the `\definechangesauthor` lines out of the preamble: nothing of the review
+  is left in the source. To only hide the marks in the PDF, to read or share the text as it would be with every
+  suggestion accepted, write `\usepackage[final]{changes}`; the suggestions stay in the source
 
 ## What's new
 

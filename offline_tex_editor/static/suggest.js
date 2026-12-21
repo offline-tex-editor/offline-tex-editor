@@ -62,7 +62,8 @@ function refused(why) {
   setStatus(why, 'err');
 }
 
-// Undo and redo go back to texts the document had, and loading a file from disk is not an edit: those pass.
+// Undo and redo go back to texts the document had (they stop where suggesting began: see below), and loading a file
+// from disk is not an edit: those pass.
 function beforeChange(doc, change) {
   pending = null;
   if (!on || applying || !change.update || ['setValue', 'undo', 'redo'].includes(change.origin)) return;
@@ -88,7 +89,9 @@ function beforeChange(doc, change) {
 }
 
 // The cursor goes where the plan put it (inside the markup while you type, after it when you delete forwards).
-function afterChange(doc) {
+function afterChange(doc, change) {
+  if (on && change.origin === 'setValue') setFloor(doc, 'disk');
+  else if (on && change.origin !== 'undo' && change.origin !== 'redo' && floors.has(doc)) floors.get(doc).redo = 0;
   if (pending?.doc === doc) {
     const p = pending, head = p.text.slice(0, p.offset).split('\n'), last = head[head.length - 1];
     pending = null;
@@ -99,6 +102,47 @@ function afterChange(doc) {
   }
   if (doc === cm.getDoc()) markSoon();
   listSoon();
+}
+
+// ---------- undo and redo, where suggesting began ----------
+// What is in a document's undo history from before suggesting mode was turned on (the lines it added to the preamble
+// too), or from before the file was loaded from disk while it was on, is not a suggestion: undoing or redoing it
+// would change the text unmarked. So undo and redo stop there and say so, and doing it again turns suggesting mode
+// off first. (Cancelling the undo in beforeChange would make CodeMirror drop the whole undo history.)
+const floors = new WeakMap();   // doc -> { undo, redo, why }: the sizes of its undo and redo histories to stop at
+let stopped = null;             // the undo or redo just stopped, which goes through when done again
+
+function setFloor(doc, why) {
+  const size = doc.historySize();
+  floors.set(doc, { undo: size.undo, redo: size.redo, why });
+  doc.changeGeneration(true);   // the next edit is an undo step of its own, not merged into the one before
+}
+
+function stops(doc, dir) {
+  const f = on && floors.get(doc), size = doc.historySize();
+  if (!f || !size[dir] || size[dir] > f[dir]) { stopped = null; return false; }
+  const Dir = dir === 'undo' ? 'Undo' : 'Redo';
+  if (stopped?.doc === doc && stopped.dir === dir && stopped.undo === size.undo && stopped.redo === size.redo
+      && Date.now() - stopped.at < 15000) {
+    stopped = null;
+    setOn(false, '', true);
+    note(`Suggesting mode is off, so that ${dir} was not marked. Turn it on again to go on suggesting.`);
+    setStatus(`suggesting mode is off: the ${dir} is not marked as a suggestion`, 'ok');
+    return false;
+  }
+  stopped = { doc, dir, undo: size.undo, redo: size.redo, at: Date.now() };
+  const where = f.why === 'disk' ? `${pathOf(doc) || 'the file'} was loaded from disk`
+                                 : 'suggesting mode was turned on';
+  const next = dir === 'redo' ? 'the next redo brings back an edit that is not marked as a suggestion'
+             : f.why === 'preamble' ? 'the next undo takes out the lines it added to the preamble'
+             : 'undoing further is not marked as a suggestion';
+  refused(`${Dir} stops where ${where}: ${next}. ${Dir} again to turn suggesting mode off and go on.`);
+  return true;
+}
+// Ctrl+Z, Ctrl+Y and the rest call these (the selection ones can undo an edit too).
+for (const [name, dir] of [['undo', 'undo'], ['redo', 'redo'], ['undoSelection', 'undo'], ['redoSelection', 'redo']]) {
+  const own = cm[name];
+  cm[name] = function (...args) { if (!stops(cm.getDoc(), dir)) return own.apply(this, args); };
 }
 
 // ---------- turning it on and off ----------
@@ -152,6 +196,7 @@ async function addPreamble(name, id) {
   }
   authors = authorsOf((await mainText())?.text || '');
   setOn(true, id);
+  if (on && edit && main.doc) floors.get(main.doc).why = 'preamble';
 }
 
 function setOn(value, id = '', quiet = false) {
@@ -160,6 +205,7 @@ function setOn(value, id = '', quiet = false) {
   $('suggestPill').hidden = !on;
   $('editorWrap').classList.toggle('suggesting', on);
   if (!on) $('suggestSetup').hidden = true;
+  else for (const p of project.files) { const doc = app.docOf(p); if (doc) setFloor(doc, 'on'); }
   store.set(pkey('suggesting'), on);
   if (!quiet) {
     note('');

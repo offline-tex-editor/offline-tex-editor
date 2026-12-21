@@ -86,8 +86,9 @@ Chromium; set `LAUNCH_TEST_PORT` to change its first port (9021 by default; it u
 `node tests/suggest.browser.cjs` checks suggesting mode: turning it on (the package and author added to the main
 file), typing, Backspace, Delete and replacing marked as you type, undo, LaTeX typed in a suggestion, refused edits
 and their reasons, the card at a change, accepting and rejecting from the card and the panel, comments beside it, the
-result compiling twice, `.bib` files and Replace all refused, and the mode kept after a reload. It requires
-Playwright, Chromium and `latexmk`; set `SUGGEST_TEST_PORT` to change its test port (9007 by default).
+result compiling twice, `.bib` files and Replace all refused, the mode kept after a reload, and undo and redo
+stopping where suggesting began (the preamble lines and a file loaded from disk too). It requires Playwright,
+Chromium and `latexmk`; set `SUGGEST_TEST_PORT` to change its test port (9007 by default).
 
 `node tests/team.browser.cjs` runs two editors, each on its own copy of the example project, that sync through the
 in-memory WebDAV server of `tests/test_webdav.py`: both start suggesting at the same time and their author lines are

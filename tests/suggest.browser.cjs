@@ -224,8 +224,88 @@ const { chromium } = require('playwright');
     await page.locator('#suggestSetup button', { hasText: 'Cancel' }).click();
     assert.ok(await page.locator('#suggestPill').isHidden());
 
+    // Undo and redo stop where suggesting mode was turned on, since what is before that is not a suggestion; doing it
+    // again turns suggesting mode off first.
+    const suggesting = () => page.evaluate(() => !document.querySelector('#suggestPill').hidden);
+    const focus = () => page.evaluate(async () => (await import('/static/editor.js')).cm.focus());
+    const turnOn = async name => {
+      await page.getByLabel('Your name').fill(name);
+      await page.getByLabel('Your name').blur();
+      await page.getByLabel('Suggest changes').check();
+    };
+    await cursorAt('Edit Equation');
+    await page.keyboard.type('Q');   // suggesting is off: plain
+    await press('Control+z');
+    before = await value();
+    await turnOn('Ada Lovelace');
+    await wait(() => !document.querySelector('#suggestPill').hidden);
+    await focus();
+    await press('Control+Shift+z');
+    assert.equal(await value(), before);
+    assert.match(await status(), /^Redo stops where suggesting mode was turned on: the next redo brings back an edit/);
+    assert.match(await status(), /not marked as a suggestion\. Redo again to turn suggesting mode off and go on\.$/);
+    assert.ok(await suggesting());
+    // A suggestion typed now empties the redo history, so redoing it after an undo goes through.
+    await page.keyboard.type('S');
+    assert.match(await value(), /\\added\[id=AL\]\{S\}Edit Equation/);
+    await press('Control+z');
+    assert.equal(await value(), before);
+    await press('Control+Shift+z');
+    assert.match(await value(), /\\added\[id=AL\]\{S\}Edit Equation/);
+    await press('Control+z');
+    await page.locator('#suggestPill').click();
+    await wait(() => document.querySelector('#suggestPill').hidden);
+
+    // An edit right after turning it on is an undo step of its own, not merged into the plain typing before it.
+    await focus();
+    await page.keyboard.type('P');
+    await page.getByLabel('Suggest changes').check();
+    await wait(() => !document.querySelector('#suggestPill').hidden);
+    await focus();
+    await page.keyboard.type('R');
+    assert.match(await value(), /P\\added\[id=AL\]\{R\}Edit Equation/);
+    await press('Control+z');
+    assert.match(await value(), /PEdit Equation/);
+    before = await value();
+    await press('Control+z');
+    assert.equal(await value(), before);
+    assert.match(await status(), /^Undo stops where suggesting mode was turned on: undoing further is not marked/);
+    await press('Control+z');
+    assert.equal(await suggesting(), false);
+    assert.doesNotMatch(await value(), /PEdit Equation/);
+    assert.match(await page.locator('#reviewNote').textContent(), /^Suggesting mode is off, so that undo was not/);
+
+    // Undoing the lines it added to the preamble says so.
+    await turnOn('Grace Hopper');
+    await page.locator('#suggestSetup button', { hasText: 'Add and turn on' }).click();
+    await wait(() => !document.querySelector('#suggestPill').hidden);
+    assert.match(await value(), /\\definechangesauthor\[name=\{Grace Hopper\}\]\{GH\}/);
+    await focus();
+    await press('Control+z');
+    assert.match(await value(), /\{GH\}/);
+    assert.match(await status(), /^Undo stops where suggesting mode was turned on: the next undo takes out the lines/);
+    await press('Control+z');
+    assert.equal(await suggesting(), false);
+    assert.doesNotMatch(await value(), /\{GH\}/);
+
+    // A file loaded from disk while suggesting: undo stops there too.
+    await turnOn('Ada Lovelace');
+    await wait(() => !document.querySelector('#suggestPill').hidden);
+    await cursorAt('Edit Equation');
+    await page.keyboard.press('Control+s');
+    await wait(async () => !(await import('/static/util.js')).app.isDirty('main.tex'));
+    fs.writeFileSync(path.join(root, 'main.tex'), onDisk().replace('Edit Equation', 'Edit Equations'));
+    await page.evaluate(async () => (await import('/static/editor.js')).checkExternalChange('main.tex'));
+    await wait(async () => /Edit Equations/.test((await import('/static/editor.js')).cm.getValue()));
+    await focus();
+    before = await value();
+    await press('Control+z');
+    assert.equal(await value(), before);
+    assert.match(await status(), /^Undo stops where main\.tex was loaded from disk: undoing further is not marked/);
+    assert.ok(await suggesting());
+
     assert.deepEqual(errors, []); assert.deepEqual(external, []);
-    console.log('Browser passed: turning suggesting on adds the package and author and saves, typing/Backspace/Delete/replace marked as you type, undo, LaTeX typed in a suggestion, refusals with reasons, colours, count and list, the card (click, reject, Escape), accept from the panel, comments beside it, the result compiles twice, reject all, .bib and replace-all refused, the pill turns it off, kept after a reload, a new name needs turning on again.');
+    console.log('Browser passed: turning suggesting on adds the package and author and saves, typing/Backspace/Delete/replace marked as you type, undo, LaTeX typed in a suggestion, refusals with reasons, colours, count and list, the card (click, reject, Escape), accept from the panel, comments beside it, the result compiles twice, reject all, .bib and replace-all refused, the pill turns it off, kept after a reload, a new name needs turning on again, undo and redo stop where suggesting began (also for the preamble lines and a file loaded from disk) and doing it again turns it off.');
   } finally {
     if (browser) await browser.close();
     if (server.exitCode === null && server.signalCode === null) {
