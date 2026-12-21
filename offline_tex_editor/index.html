@@ -51,7 +51,7 @@
   <button id="saveBtn" title="Ctrl/Cmd+S">Save</button>
   <button id="syncBtn" title="Show the cursor position in the PDF (Ctrl/Cmd+J)">Sync → PDF</button>
   <span id="pageNav" title="Current page (type a number and press Enter to jump)"><input id="pageNum" type="text" inputmode="numeric" value="–" aria-label="Page"> / <span id="pageCount">–</span></span>
-  <button id="zoomOut" title="Zoom out">−</button><button id="zoomIn" title="Zoom in">+</button>
+  <span id="zoomBar" role="group" aria-label="PDF zoom"><button id="zoomOut" title="Zoom out of the PDF (pinch, or Ctrl/Cmd+scroll, on the PDF)" aria-label="Zoom out">−</button><button id="zoomFit" title="PDF zoom: 100% fits the page width. Click to fit the width again">100%</button><button id="zoomIn" title="Zoom in on the PDF (pinch, or Ctrl/Cmd+scroll, on the PDF)" aria-label="Zoom in">+</button></span>
   <button id="findBtn" title="Find in the PDF (Ctrl/Cmd+F when the editor is not focused)">Find</button>
   <button id="changesBtn" title="Source changes in the latest compile that changed something">Changes</button>
   <button id="toolsBtn" title="Settings and tools" aria-haspopup="dialog" aria-expanded="false">⚙</button>
@@ -92,6 +92,8 @@
     <kbd>Ctrl/Cmd+Enter</kbd><span>Recompile</span>
     <kbd>Ctrl/Cmd+J</kbd><span>Show the cursor position in the PDF</span>
     <kbd>Double-click PDF</kbd><span>Jump to the source</span>
+    <kbd>Pinch, Ctrl/Cmd+scroll</kbd><span>Zoom the PDF, with the pointer on it</span>
+    <kbd>Ctrl/Cmd+= / − / 0</kbd><span>Zoom the PDF in, out, to fit (not while you type)</span>
     <kbd>Ctrl+Space</kbd><span>Complete commands, \ref and \cite keys</span>
     <kbd>Ctrl/Cmd+/</kbd><span>Comment or uncomment lines</span>
     <kbd>Ctrl/Cmd+B, Ctrl/Cmd+I</kbd><span>Bold or italic (\textbf, \textit); again to undo it</span>
@@ -191,9 +193,11 @@
         <select id="reviewFilter" aria-label="Show"><option value="open">Open</option><option value="resolved">Resolved</option><option value="all">All</option></select></div>
       <button id="reviewAdd" class="primary" title="Comment on the selected text, or on the line of the cursor (Ctrl/Cmd+Alt+M)">Comment on selection</button>
       <label class="field">Your name <input id="reviewName" autocomplete="name" spellcheck="false"></label>
+      <label class="chk" title="While this is on, your edits to .tex files are written as suggestions (the LaTeX changes package) that others accept or reject"><input type="checkbox" id="suggestToggle"> Suggest changes</label>
+      <div id="suggestSetup" class="rvThread" hidden></div>
       <div id="reviewDraft" class="rvThread" hidden></div>
       <div class="note" id="reviewNote" role="status" aria-live="polite"></div>
-      <div class="scroll" id="reviewList"></div>
+      <div class="scroll"><div id="changesList"></div><div id="reviewList"></div></div>
     </div>
     <div id="aiPane" class="pane" role="tabpanel" aria-label="AI" hidden>
       <div class="paneHead"><h2>AI assistant</h2></div>
@@ -267,7 +271,8 @@
     </div>
     <div id="workPanes">
       <section id="editorWrap" aria-label="Editor">
-        <div id="tabs" role="tablist" aria-label="Open files"></div>
+        <div id="tabsBar"><div id="tabs" role="tablist" aria-label="Open files"></div>
+          <button id="suggestPill" hidden title="Suggesting mode is on: your edits are marked as suggestions. Click to turn it off."><svg class="ic"><use href="#i-pencil"/></svg>Suggesting</button></div>
         <div id="aiInlineReview" role="region" aria-label="Review AI suggestion" hidden>
           <div class="row">
             <strong>AI suggestion</strong><span id="aiDiffCount"></span><span class="spacer"></span>

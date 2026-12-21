@@ -35,6 +35,7 @@ const searchSoon = debounce(runSearch, 250);
 $('searchInput').addEventListener('keydown', e => { if (e.key === 'Enter') runSearch(); });
 
 $('replaceAllBtn').onclick = () => {
+  if (app.suggesting?.()) { setStatus('Replace all writes the files directly, so suggesting mode cannot mark it: turn suggesting off, or replace in each file with Ctrl/Cmd+H', 'err'); return; }
   const n = $('searchCount').textContent.split(' ')[0];
   confirmClick($('replaceAllBtn'), `Replace ${n}?`, async () => {
     if (!(await app.saveAll())) return;

@@ -177,6 +177,17 @@ const { chromium } = require('playwright');
     assert.ok(await page.locator(farMark).evaluate(m => {
       const r = m.getBoundingClientRect(); return m.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
     }), 'the marker is under the image or text after a redraw');
+    // Zoomed, it stays at its line, without asking the server for that again.
+    const zoomedFrom = await markAt();
+    let asked = 0;
+    page.on('request', r => { if (new URL(r.url()).pathname === '/api/synctex/view') asked++; });
+    await page.locator('#zoomIn').click();
+    await wait(() => document.querySelector('#zoomFit').textContent === '110%' && !document.querySelector('#pdf.zooming'));
+    await wait(sel => !!document.querySelector(sel), farMark);
+    assert.ok(Math.abs(await markAt() - zoomedFrom) < 0.01, `${zoomedFrom} -> ${await markAt()}`);
+    assert.equal(asked, 0);
+    await page.locator('#zoomFit').click();
+    await wait(() => document.querySelector('#zoomFit').textContent === '100%' && !document.querySelector('#pdf.zooming'));
     await page.locator(farMark).click();
     await wait(() => /Far comment/.test(document.querySelector('.CodeMirror .rvCard')?.innerText || ''));
 

@@ -83,6 +83,19 @@ be saved in another tab, or that belongs to a project which is no longer open, k
 review comment or reply typed but not sent, and every tab shows that it has stopped. It requires Playwright and
 Chromium; set `LAUNCH_TEST_PORT` to change its first port (9021 by default; it uses the next two too).
 
+`node tests/suggest.browser.cjs` checks suggesting mode: turning it on (the package and author added to the main
+file), typing, Backspace, Delete and replacing marked as you type, undo, LaTeX typed in a suggestion, refused edits
+and their reasons, the card at a change, accepting and rejecting from the card and the panel, comments beside it, the
+result compiling twice, `.bib` files and Replace all refused, the mode kept after a reload, and undo and redo
+stopping where suggesting began (the preamble lines and a file loaded from disk too). It requires Playwright,
+Chromium and `latexmk`; set `SUGGEST_TEST_PORT` to change its test port (9007 by default).
+
+`node tests/team.browser.cjs` runs two editors, each on its own copy of the example project, that sync through the
+in-memory WebDAV server of `tests/test_webdav.py`: both start suggesting at the same time and their author lines are
+merged, a suggestion and a comment arrive in the other editor (marked, listed and accepted there), the result
+compiles, and a conflict in the text is resolved with suggesting still on. It requires Playwright, Chromium and
+`latexmk`; set `TEAM_TEST_PORT` to change its first port (9019 by default; it uses the next one too).
+
 `node tests/submitcheck.browser.cjs` checks the Download panel's checks before submitting on a document with an
 undefined reference and citation, a wide line, a TODO, an author in the PDF properties, acknowledgements, a
 self-citation and a GitHub link: each is listed and opens its line, page-limit and double-blind findings are marked
@@ -108,6 +121,12 @@ by default).
 freed, the PDF is loaded once at start-up, find still reaches a page that is far away, a compile while the PDF
 tab is hidden shows up when it is opened, and a search or a jump to the next match during a reload is kept. It requires Playwright, Chromium and `latexmk`/`pdflatex`; set
 `LONG_TEST_PORT` to change its test port (9025 by default).
+
+`node tests/zoom.browser.cjs` checks zooming the PDF with the buttons, the keys, Ctrl+scroll, a touchpad pinch and a
+two-finger touch pinch (both sent through Chrome's own input): none zooms the page itself, the spot under the pointer
+stays in place, the PDF is not downloaded again, and no page in view goes blank. The keys are left to the browser
+while the editor has the focus. Find, a recompile during a zoom, another view mode and a reload keep working. It
+requires Playwright, Chromium and `pdflatex`; set `ZOOM_TEST_PORT` to change its test port (9023 by default).
 
 The Python tests start the real server on a free port against temporary projects; `tests/test_webdav.py` also runs
 a small WebDAV server of its own. Tests that need `git`, `latexmk`/`synctex`, `xelatex`, `biber`, `texcount` or

@@ -11,8 +11,9 @@ keeps a copy of each text file as it was then. A sync compares both sides with t
   changed on the other is kept, with the changes;
 - changed on both sides: a text file is merged with `git merge-file` against its copy from the last sync. A clean
   merge is saved and uploaded; overlapping edits get conflict markers here, and the file is uploaded once they are
-  gone. Without git, without a copy from the last sync, or for an image, the server's version is saved next to the
-  file as "name (server copy).ext", and the file is not uploaded until that copy is deleted. Copies are not synced.
+  gone. (Overlaps that only add suggesting mode's author lines keep both sides' lines: see suggestions.py.) Without
+  git, without a copy from the last sync, or for an image, the server's version is saved next to the file as
+  "name (server copy).ext", and the file is not uploaded until that copy is deleted. Copies are not synced.
 
 Folders, empty ones too, are recorded the same way. A folder new on one side is made on the other; a folder deleted on
 one side is deleted on the other once it is empty, never with anything in it (a teammate's files that are not synced,
@@ -50,7 +51,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote, unquote, urlsplit
 
-from . import launcher, project
+from . import launcher, project, suggestions
 
 TIMEOUT = 60
 MAX_FILE = 256 * 2**20
@@ -1054,6 +1055,11 @@ def _sync_one(root, client, files, folders, rep, rel, here, stat, there, is_main
             return
         base = read_base(root, rel) if action == 'conflicts' and is_text(rel) else None
         merged = merge(mine, base, theirs) if base is not None else None
+        if merged is not None and merged[1] and rel.lower().endswith('.tex'):
+            # two people who started suggesting at the same time both added their author lines
+            better = suggestions.merge(mine, base, theirs, merge)
+            if better is not None and better[1] <= merged[1]:
+                merged = better
         if merged is not None and merged[1] == 0:
             if merged[0] != mine:
                 write_local(root, rel, merged[0])

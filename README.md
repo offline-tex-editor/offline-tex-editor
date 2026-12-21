@@ -244,7 +244,10 @@ TeX installation, so reports are welcome.
 **The PDF**
 - [Split and Separate views](#view-options): keep the editor and PDF side by side, or switch between
   Editor and PDF tabs without losing unsaved edits or scroll positions
-- Preview that keeps its scroll position across recompiles; zoom and page navigation
+- Preview that keeps its scroll position and zoom across recompiles; page navigation
+- Zoom the PDF, not the whole page: pinch on a touchpad or touch screen, or Ctrl/Cmd+scroll, with the pointer on the
+  PDF; the spot under the pointer stays in place. − and + in the top bar step from 25% to 400%, and the percentage
+  between them fits the page width again
 - Dark PDF pages: use the document icon in the top bar to toggle, and the adjacent selector to choose from
   37 dark and eight warm beige palettes, Classic Light, classic inversion, or Match editor. Pictures are recolored
   too; downloaded PDFs are unchanged
@@ -329,6 +332,36 @@ TeX installation, so reports are welcome.
   afterwards, so teammates commenting at the same time never conflict. Deleted comments go to
   `build/.editor-trash/`. The folder is not shown in the file list, and the downloaded .zip files leave it out.
   WebDAV syncs only the comments' own files from it: anything else put in `.comments/` stays on that computer
+
+**Suggesting changes (tracked changes)**
+- Tick **Suggest changes** in the Review panel, and your edits to `.tex` files become suggestions that co-authors
+  accept or reject: typing is marked as added, deleting as deleted, and typing over a selection as replaced. They are
+  written with the LaTeX `changes` package (`\added`, `\deleted`, `\replaced`), so the compiled PDF shows them too and
+  they travel with the text through git and WebDAV
+- The first time, the editor asks to add `\usepackage{changes}` and a `\definechangesauthor` line with your name to
+  the main file's preamble. A **Suggesting** switch beside the file tabs shows that the mode is on; click it to turn
+  it off
+- The `changes` package comes with TeX Live, MacTeX and MiKTeX (on Debian and Ubuntu it is in `texlive-latex-extra`).
+  Whoever compiles the project needs it while the preamble loads it: co-authors, and a journal or arXiv that
+  compiles your source
+- Edit as usual: Backspace and Delete keep growing the same deletion, typing on continues your addition, and your own
+  suggested text can be changed freely. Where the markup would break the build (inside a `\label` or `\cite`, an
+  optional argument, `\verb`, after `^` or `_`, in the preamble, or in someone else's suggestion), the edit is refused
+  and the status line says why. Replace all in all files is refused too, since it writes the files directly
+- Suggestions are coloured in the editor. Click one to accept (✓) or reject (✕) it there; the Review panel lists them
+  all by file, with **Accept all** and **Reject all** for each file. Accepting and rejecting edit the open file: save
+  to keep the result, or press Ctrl/Cmd+Z to undo it
+- Undo and redo work on suggestions as usual, and stop where you turned suggesting on (or where the file was loaded
+  from disk while it was on), since undoing further would change the text without marking it. The status line says
+  so; undoing again turns suggesting mode off first. That includes undoing the lines it added to the preamble
+- In a team, suggestions sync like any other edit. Two people who start suggesting before they sync both add their
+  author line; a WebDAV sync, or a pull in the Git panel, keeps both lines instead of reporting a conflict. When a
+  sync does stop with a conflict in the text, your edits in the conflict (`<<<<<<<` … `>>>>>>>`) are not marked, so you
+  can keep the right side with suggesting still on
+- For a clean submission, accept or reject every suggestion (**Accept all** or **Reject all** for each file) and save,
+  then take `\usepackage{changes}` and the `\definechangesauthor` lines out of the preamble: nothing of the review
+  is left in the source. To only hide the marks in the PDF, to read or share the text as it would be with every
+  suggestion accepted, write `\usepackage[final]{changes}`; the suggestions stay in the source
 
 ## What's new
 
@@ -614,6 +647,7 @@ opening a source file, double-clicking the PDF, or showing an edit conflict reve
 | Ctrl/Cmd+Enter | Recompile |
 | Ctrl/Cmd+J | Show the cursor position in the PDF |
 | Double-click the PDF | Jump to the source |
+| Ctrl/Cmd+=, Ctrl/Cmd+−, Ctrl/Cmd+0 | Zoom the PDF in, out, or to fit the width, when the pointer is on it or you clicked it last. While you type in the editor, they zoom the browser's page as usual |
 | Ctrl+Space | Complete a command, label or citation key |
 | Ctrl/Cmd+/ | Comment or uncomment lines |
 | Ctrl/Cmd+B, Ctrl/Cmd+I | Put the selection in `\textbf{}` or `\textit{}`, or take it out again |

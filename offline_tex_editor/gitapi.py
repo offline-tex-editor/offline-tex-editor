@@ -1,5 +1,6 @@
 """Git operations for the editor: status, diff, stage/unstage, commit, pull (fast-forward, rebase or merge), conflict
-handling, push, sync (pull then push), connecting a remote, starting a repository, log.
+handling, push, sync (pull then push), connecting a remote, starting a repository, log. A pull whose only conflicts
+come from co-authors adding their suggesting-mode author lines at the same time keeps both (see suggestions.py).
 
 Every command runs with an argument list (no shell), with `--` before paths, and with GIT_TERMINAL_PROMPT=0 so a
 missing credential fails instead of waiting for input that never comes; GIT_EDITOR=true does the same for commit
@@ -9,6 +10,8 @@ import os
 import re
 import subprocess
 from pathlib import Path
+
+from . import suggestions, webdav
 
 ENV = dict(os.environ, GIT_TERMINAL_PROMPT='0', GIT_OPTIONAL_LOCKS='0', LC_ALL='C', GIT_EDITOR='true',
            GIT_MERGE_AUTOEDIT='no')
@@ -212,11 +215,60 @@ def pull(root, mode='ff'):
     st = status(root)
     if p.returncode != 0:
         if st['state'] or any(f['conflict'] for f in st['files']):
-            return {'output': out, 'conflict': True, **st}
+            out, st = keep_author_lines(root, top, out, st)
+            if st['state'] or any(f['conflict'] for f in st['files']):
+                return {'output': out, 'conflict': True, **st}
+            return {'output': out, **st}
         if mode == 'ff' and ('fast-forward' in out or 'diverg' in out):
             return {'output': out, 'diverged': True, **st}
         raise GitError(out or f'git pull failed ({p.returncode})')
     return {'output': out, **st}
+
+
+def keep_author_lines(root, top, out, st):
+    """Resolve the conflicts that only come from two people starting suggesting mode at the same time (both added
+    their author lines before \\begin{document}: see suggestions.py), and finish the merge or rebase when nothing
+    else conflicts. Other conflicts are left as git made them. Returns the output and the status."""
+    for _ in range(100):   # a rebase stops again at each commit that conflicts
+        fixed = author_lines_only(top, [f['path'] for f in st['files'] if f['conflict']])
+        if not fixed:
+            break
+        for rel, data in fixed.items():
+            Path(top, rel).write_bytes(data)
+        stage(root, list(fixed))
+        run(top, 'checkout', '--', *fixed)   # as git writes files: line endings and filters from .gitattributes
+        out += f"\nKept both co-authors' suggesting-mode author lines in {', '.join(fixed)}."
+        try:
+            out += '\n' + resume(root).get('output', '')
+        except GitError as e:
+            out += f'\n{e}'
+        st = status(root)
+        if not st['state']:
+            break
+    return out.strip(), st
+
+
+def blob(top, stage_number, rel):
+    """A conflicted file as one side of the merge has it (1: the common ancestor, 2: ours, 3: theirs), or None."""
+    p = subprocess.run(['git', 'show', f':{stage_number}:{rel}'], cwd=top, env=ENV, capture_output=True, timeout=60)
+    return p.stdout if p.returncode == 0 else None
+
+
+def author_lines_only(top, rels):
+    """{path: merged bytes} when every conflicted file is a .tex file that merges cleanly once the suggesting-mode
+    author lines both sides added are set aside; otherwise {} (the user resolves them all, as usual)."""
+    fixed = {}
+    for rel in rels:
+        if not rel.lower().endswith('.tex'):
+            return {}
+        sides = [blob(top, n, rel) for n in (2, 1, 3)]
+        if None in sides:
+            return {}
+        r = suggestions.merge(*sides, webdav.merge)
+        if r is None or r[1]:
+            return {}
+        fixed[rel] = r[0]
+    return fixed
 
 
 def sync(root, mode='ff'):
