@@ -192,6 +192,8 @@ TeX installation, so reports are welcome.
   each one), with a local model (Ollama, LM Studio) or an installed harness (Claude Code, Codex, your own command)
 - Suggestions are shown as a word diff in the editor to accept, decline or modify; they stay unsaved and can be
   undone. See [AI assistance](#ai-assistance)
+- Or let an agent you already use (Claude Code, Codex, Cursor, a local model) read, edit, compile and comment on the
+  open project; see [AI agents (MCP)](#ai-agents-mcp)
 
 **Grammar and spelling (optional)**
 - With the [grammar checker](#grammar-checker) installed and `--grammar` (or **Check grammar on this computer** in
@@ -447,6 +449,8 @@ TeX installation, so reports are welcome.
 | `--ai` | on | enable [AI assistance](#ai-assistance) with local models or installed harnesses |
 | `--no-ai` | | disable AI assistance and provider configuration |
 | `--ai-config FILE` | user configuration directory | file for saved AI connections |
+| `--mcp` | | let an AI agent work on the project open in your running editor; see [AI agents (MCP)](#ai-agents-mcp) |
+| `--read-only` | off | with `--mcp`: no editing or creating source files |
 | `--webdav URL` | | get the project from this WebDAV folder first (or send it there), and stay connected to it |
 | `--webdav-user NAME` | | user name for `--webdav`; the password is asked for, unless it is in `~/.netrc` |
 | `--version` | | print the version |
@@ -605,6 +609,69 @@ Provider protocol references: [Ollama chat](https://docs.ollama.com/api/chat),
 [LM Studio Chat Completions](https://lmstudio.ai/docs/developer/openai-compat/chat-completions),
 [Claude Code CLI](https://code.claude.com/docs/en/cli-reference), and
 [Codex non-interactive mode](https://developers.openai.com/codex/noninteractive).
+
+## AI agents (MCP)
+
+An AI agent you already use, such as Claude Code, Codex, Cursor, VS Code, Claude Desktop or LM Studio with a local
+model, can work on the project open in the editor over the [Model Context Protocol](https://modelcontextprotocol.io).
+This is the other direction from [AI assistance](#ai-assistance): instead of the editor asking a model for one
+suggestion, the agent reads and edits the sources, compiles, and takes part in the review, while you watch in the
+editor.
+
+The agent's program starts `offline-tex-editor --mcp` by itself; add it once. Claude Code (add `--scope user` to have
+it in every folder):
+
+```bash
+claude mcp add offline-tex-editor -- offline-tex-editor --mcp
+```
+
+Codex, in `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.offline-tex-editor]
+command = "offline-tex-editor"
+args = ["--mcp"]
+```
+
+Most other programs (Cursor, Claude Desktop, LM Studio, Gemini CLI) take the same in their MCP JSON file; VS Code
+calls the list `servers` instead of `mcpServers`:
+
+```json
+{"mcpServers": {"offline-tex-editor": {"command": "offline-tex-editor", "args": ["--mcp"]}}}
+```
+
+Write the program's full path if it is not on the agent's `PATH` (`which offline-tex-editor`, or
+`where offline-tex-editor` on Windows).
+
+Then start the editor as usual and open your project. `--mcp` does not start an editor of its own: it works through
+the editor running for your user (the one a click on the shortcut opens), or with `--port N` the editor on that port.
+With `--root DIR`, the agent works only while the editor has that project open, which suits an agent started in the
+project folder (`--root .`).
+
+| Tool | What it does |
+|---|---|
+| `project_info` | the project folder, main file, result of the last compile, outline and files |
+| `read_file` | a source file with line numbers, in parts when it is long |
+| `search` | find text, or a regular expression, in all source files |
+| `labels` | `\label` keys and bibliography entries, with where they are |
+| `edit_file` | replace exact text in a source file and save it |
+| `create_file` | start a new source file |
+| `compile` | compile as the **Compile** button does; errors and warnings with file, line and a hint |
+| `check_submission` | the **Before you submit** check of the Download panel (all but the page count) |
+| `list_comments` | the review comment threads |
+| `add_comment`, `reply_comment` | start a thread on some text; reply to a thread, resolve or reopen it |
+
+The open editor shows the agent's work as it happens: files it saves reload (a file with unsaved typing gets the usual
+**changed on disk** banner instead), its compiles show their PDF, and its review comments are in the Review panel the
+next time it opens, signed with the name of its program and `(AI)`, for example `Claude Code (AI)`. An edit is
+refused, with nothing saved, when the file changed after the agent read it.
+
+The agent works only on the project's source files, as the page does: nothing outside the project folder or in
+`.git/`. It has no tools to commit, push, sync over WebDAV, delete or rename. So that text it writes never runs as a
+program, it may not write `latexmkrc` or `.latexmkrc` (latexmk runs them as Perl) and may not compile while shell
+escape is on. `--read-only` leaves out `edit_file` and `create_file`, for an agent that should only compile, check and
+comment. The agent's program asks you before tool calls unless you allow them, and what it sends to its model
+provider is up to that program.
 
 ## View options
 

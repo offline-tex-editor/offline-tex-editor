@@ -4,6 +4,7 @@ only; serves on 127.0.0.1 by default.
 
     offline-tex-editor [--root PROJECT_DIR] [--main FILE] [--engine auto] [--port N] [--open]
     offline-tex-editor --root PROJECT_DIR --webdav FOLDER_URL [--webdav-user NAME]
+    offline-tex-editor --mcp [--root PROJECT_DIR] [--read-only]   (started by an AI agent's program)
 
 Compiles with latexmk into <root>/build/<jobname>.pdf with -synctex=1, and -f so a PDF is still produced when there
 are errors.
@@ -38,7 +39,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path, PurePosixPath
 from urllib.parse import parse_qs, quote, urlparse, urlsplit
 
-from . import __version__, ai, comments, gitapi, github, grammar, latexlog, launcher, project, webdav
+from . import __version__, ai, comments, gitapi, github, grammar, latexlog, launcher, mcp, project, webdav
 
 HERE = Path(__file__).resolve().parent
 STATIC = {'static': HERE / 'static', 'vendor': HERE / 'vendor'}
@@ -1718,8 +1719,18 @@ def main(argv=None):
                          '--root is created if needed')
     ap.add_argument('--webdav-user', metavar='NAME', default='',
                     help='user name for --webdav; the password is asked for, unless it is in ~/.netrc')
+    ap.add_argument('--mcp', action='store_true',
+                    help='let an AI agent (Claude Code, Codex, Cursor, a local model, ...) work on the project open in '
+                         'your running editor: speaks the Model Context Protocol on stdin and stdout, for the agent\'s '
+                         'program to start. With --root, only while the editor has that project open; with --port, '
+                         'the editor on that port')
+    ap.add_argument('--read-only', action='store_true', help='with --mcp: no editing or creating source files (the agent can still compile and comment)')
     ap.add_argument('--version', action='version', version=f'%(prog)s {__version__}')
     a = ap.parse_args(argv)
+    if a.mcp:   # before anything prints or logs: stdout carries the protocol
+        return mcp.main(a.host, a.port, a.root, a.read_only)
+    if a.read_only:
+        ap.error('--read-only goes with --mcp')
     launcher.log_to_file(always=a.log)   # from a shortcut, there is no terminal to write to
     if a.shortcut:
         try:
