@@ -57,6 +57,18 @@ test('what the main file needs', () => {
   assert.ok(preambleEdit('no document', 'A', 'A').error);
 });
 
+test('a name with characters that cannot go in the author line is still found there the next time', () => {
+  const main = '\\documentclass{article}\n\\usepackage{changes}\n\\begin{document}\nHi\n\\end{document}\n';
+  for (const name of ['100% {Bob} #1', 'Ann [ed.]', 'C\\D']) {
+    const id = authorId(name, authorsOf(main)), e = preambleEdit(main, name, id);
+    assert.match(e.text, /^\\definechangesauthor\[name=\{[^#%[\]\\{}]+\}\]\{[A-Z]+\}\n$/);   // # would not compile
+    const after = main.slice(0, e.at) + e.text + main.slice(e.at);
+    assert.equal(authorId(name, authorsOf(after)), id, name);
+    assert.equal(preambleEdit(after, name, id), null, name);
+  }
+  assert.equal(authorId('Ada Lovelace', authorsOf('\\definechangesauthor[name={Ada  Lovelace }]{AD}')), 'AD');
+});
+
 test('accepting and rejecting', () => {
   const text = 'a \\added[id=AL]{new} b \\deleted[id=AL]{old} c \\replaced[id=AL]{this}{that} d';
   const [added, deleted, replaced] = parseChanges(text);

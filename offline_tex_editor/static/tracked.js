@@ -52,10 +52,13 @@ export function authorsOf(text) {
   return out;
 }
 
+// A name as \definechangesauthor[name={...}] can hold it: without what would end it early or not compile (#).
+const lineName = name => name.replace(/[{}\\%#[\]]/g, '').replace(/\s+/g, ' ').trim();
+
 // The author id for a name: the id already declared for it, or its initials (AL for Ada Lovelace), with a number
 // added when another name has them.
 export function authorId(name, authors) {
-  for (const [id, n] of authors) if (n === name) return id;
+  for (const [id, n] of authors) if (lineName(n) === lineName(name)) return id;
   const base = (name.match(/\p{L}+/gu) || ['X']).map(w => w[0]).join('').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3) || 'X';
   let id = base;
   for (let n = 2; authors.has(id); n++) id = base + n;
@@ -70,7 +73,7 @@ export function preambleEdit(main, name, id) {
   const head = main.slice(0, begin).replace(/(^|[^\\])%.*$/gm, '$1');
   const lines = [];
   if (!/\\usepackage\s*(\[[^\]]*\])?\s*\{[^}]*\bchanges\b[^}]*\}/.test(head)) lines.push('\\usepackage{changes}');
-  if (!authorsOf(head).has(id)) lines.push(`\\definechangesauthor[name={${name.replace(/[{}\\%]/g, '')}}]{${id}}`);
+  if (!authorsOf(head).has(id)) lines.push(`\\definechangesauthor[name={${lineName(name)}}]{${id}}`);
   return lines.length ? { at: begin, text: lines.join('\n') + '\n' } : null;
 }
 
