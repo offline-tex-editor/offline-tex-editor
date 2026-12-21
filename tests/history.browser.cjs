@@ -75,13 +75,13 @@ const { chromium } = require('playwright');
     assert.match(await entries().first().textContent(), /The project as it was/);
 
     // Two people edit, and the second one's edit of a far-away paragraph makes "more changes" show.
-    await setName('Anika Islam');
+    await setName('Ada Lovelace');
     await page.locator('#sideTabs [data-tab="files"]').click();
     await edit('main.tex', [{ line: 4, ch: -1, text: ' It also looks at quantum programs.' }]);
     await edit('main.tex', [{ line: 10, ch: 0, toLine: 11, toCh: 0, text: '' }]);
-    await setName('Md Nafiu Rahman');
+    await setName('Alan Turing');
     await page.locator('#sideTabs [data-tab="files"]').click();
-    const at = para(97).indexOf('software testing');   // line 100, after Anika deleted a line above it
+    const at = para(97).indexOf('software testing');   // line 100, after Ada deleted a line above it
     await edit('main.tex', [{ line: 99, ch: at, toLine: 99, toCh: at + 16, text: 'vulnerability detection' }]);
     await edit('sections/intro.tex', [{ line: 1, ch: 0, toLine: 1, toCh: 21, text: 'We study bug reports written by researchers.' }]);
     // A change outside the editor (another program).
@@ -91,17 +91,17 @@ const { chromium } = require('playwright');
     await wait(() => document.querySelectorAll('#histList .he').length === 4);
     const texts = await entries().allTextContents();
     assert.match(texts[0], /Edited sections\/intro\.tex.*Changed outside the editor/);
-    assert.match(texts[1], /Edited main\.tex sections\/intro\.tex.*Md Nafiu Rahman/);
-    assert.match(texts[2], /Edited main\.tex.*Anika Islam/);   // her two saves are one entry
+    assert.match(texts[1], /Edited main\.tex sections\/intro\.tex.*Alan Turing/);
+    assert.match(texts[2], /Edited main\.tex.*Ada Lovelace/);   // her two saves are one entry
     assert.match(texts[3], /History started/);
     assert.equal(await page.locator('#histList .hday').first().textContent(), 'Today');
-    const [nafiuId, anikaId] = [await entries().nth(1).getAttribute('data-id'), await entries().nth(2).getAttribute('data-id')];
+    const [alanId, adaId] = [await entries().nth(1).getAttribute('data-id'), await entries().nth(2).getAttribute('data-id')];
     const entry = id => page.locator(`#histList .he[data-id="${id}"]`);
     // Each person has a colour of their own.
     const hues = await page.$$eval('#histList .who[style]', es => es.map(e => e.style.getPropertyValue('--h').trim()));
     assert.deepEqual([...new Set(hues)].length, 2, hues);
 
-    // Anika's entry: her two changes, in her colour, and the hover note.
+    // Ada's entry: her two changes, in her colour, and the hover note.
     await entries().nth(2).click();
     await wait(() => !document.querySelector('#historyView').hidden && document.querySelectorAll('#hvBody .hx-add').length > 0);
     assert.match(await page.locator('#hvTitle').textContent(), /^Viewing /);
@@ -110,10 +110,10 @@ const { chromium } = require('playwright');
     assert.match(await page.locator('#hvBody .hx-del').first().textContent(), /Paragraph 8 of the paper/);
     await page.locator('#hvBody .hx-add').first().hover();
     await wait(() => !document.querySelector('#hvTip').hidden);
-    assert.match(await page.locator('#hvTip').textContent(), /^Added by Anika Islam on /);
+    assert.match(await page.locator('#hvTip').textContent(), /^Added by Ada Lovelace on /);
     await shot('01-entry-hover.png');
     await page.locator('#hvBody .hx-del').first().hover();
-    await wait(() => /^Deleted by Anika Islam/.test(document.querySelector('#hvTip').textContent));
+    await wait(() => /^Deleted by Ada Lovelace/.test(document.querySelector('#hvTip').textContent));
 
     // A range over both people, in main.tex: their changes in two colours, and the change further down.
     await entries().nth(1).click({ modifiers: ['Shift'] });
@@ -128,7 +128,7 @@ const { chromium } = require('playwright');
     await page.locator('#hvBelow').click();
     await wait(() => document.querySelector('#hvBelow').hidden && !document.querySelector('#hvAbove').hidden);
     await page.locator('#hvBody .hx-add', { hasText: 'vulnerability detection' }).hover();
-    await wait(() => /^Added by Md Nafiu Rahman/.test(document.querySelector('#hvTip').textContent));
+    await wait(() => /^Added by Alan Turing/.test(document.querySelector('#hvTip').textContent));
     await shot('03-more-changes-above.png');
     // The other file changed in that range.
     await page.locator('#hvFile').selectOption('sections/intro.tex');
@@ -172,7 +172,7 @@ const { chromium } = require('playwright');
     assert.equal(await page.evaluate(async () => (await import('/static/util.js')).app.cm.getValue()), main);
     await wait(() => document.querySelectorAll('#histList .he').length === 6);
     const after = await entries().allTextContents();
-    assert.match(after[0], /Restored to the version of .*Md Nafiu Rahman/);   // signed by whoever restored it
+    assert.match(after[0], /Restored to the version of .*Alan Turing/);   // signed by whoever restored it
     assert.match(after[1], /% unsaved|Edited main\.tex/);                    // the unsaved edit was saved first, so it is kept
 
     // A deleted file can be brought back from the entry that deleted it.
@@ -189,8 +189,8 @@ const { chromium } = require('playwright');
     assert.match(fs.readFileSync(path.join(root, 'sections', 'intro.tex'), 'utf8'), /Added by a script\./);
     await wait(() => /Created sections\/intro\.tex.*Restored to the version of/.test(document.querySelector('#histList .he').textContent));
 
-    // Restore the whole project to the version Anika made.
-    await entry(anikaId).locator('.heMenu').click();
+    // Restore the whole project to the version Ada made.
+    await entry(adaId).locator('.heMenu').click();
     const all = page.locator('.histMenu .restoreAll');
     await all.click();
     assert.equal(await all.textContent(), 'Restore every file? Click again');
@@ -250,8 +250,8 @@ const { chromium } = require('playwright');
 
     // Dark theme.
     await page.locator('#themeBtn').click();
-    await entry(anikaId).click();
-    await entry(nafiuId).click({ modifiers: ['Shift'] });
+    await entry(adaId).click();
+    await entry(alanId).click({ modifiers: ['Shift'] });
     await wait(() => document.querySelector('#hvCount').textContent === '3 changes in main.tex');
     await page.locator('#hvBody .hx-add', { hasText: 'quantum' }).hover();
     await wait(() => !document.querySelector('#hvTip').hidden);

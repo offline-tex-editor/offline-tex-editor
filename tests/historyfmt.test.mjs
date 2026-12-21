@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { HUES, hueOf, dayLabel, sameDay, viewTitle, names, sourceLabel, describe, whoText, tipText, layout } from '../offline_tex_editor/static/historyfmt.js';
 
 test('people keep the colour of the order they first appear in', () => {
-  const people = ['Anika', 'Nafiu', 'Hasan'];
+  const people = ['Ada', 'Alan', 'Grace'];
   assert.deepEqual(people.map(p => hueOf(p, people)), HUES.slice(0, 3));
   assert.equal(new Set(people.map(p => hueOf(p, people))).size, 3);
   assert.equal(hueOf('Someone else', people), null);
@@ -62,7 +62,7 @@ test('who made a change, when no person did', () => {
   assert.equal(whoText({ authors: ['A', 'B'], source: 'git' }), 'by A and B');
   assert.equal(whoText({ authors: [], source: 'outside' }), 'outside the editor');
   assert.equal(whoText({ authors: [], source: 'webdav' }), 'by a WebDAV sync');
-  assert.match(tipText('add', { authors: ['Anika Islam'], time: 1797420000 }), /^Added by Anika Islam on /);
+  assert.match(tipText('add', { authors: ['Ada Lovelace'], time: 1797420000 }), /^Added by Ada Lovelace on /);
   assert.match(tipText('del', { authors: [], source: 'git', time: 1797420000 }), /^Deleted by git on /);
 });
 
