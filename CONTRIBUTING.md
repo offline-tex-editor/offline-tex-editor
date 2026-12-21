@@ -74,11 +74,14 @@ being unloaded and drawn again.
 It requires Playwright, Chromium, `latexmk` and `synctex`; set `PDF_COMMENTS_TEST_PORT` to change its test port (9005
 by default).
 
-`node tests/launch.browser.cjs` checks **Quit** on the start page and in the editor, with the editor open in several
-tabs: every tab's unsaved files are saved first (a slow save is waited for, and no tab takes edits meanwhile), a file
-that cannot be saved in another tab, or that belongs to a project which is no longer open, keeps the editor running,
-as does a review comment or reply typed but not sent, and every tab shows that it has stopped. It requires Playwright and Chromium; set `LAUNCH_TEST_PORT` to change its
-first port (9021 by default; it uses the next two too).
+`node tests/launch.browser.cjs` checks using the editor without a terminal: the card that explains how to install
+TeX when it is missing (and **Check again** finding it), the ⚙ menu's switches for shell escape (refused in a tab
+whose project is no longer open) and grammar checking (the grammar part only when the checker is installed or checked
+out next to the editor), and **Quit** on the start page and in the editor, with the editor open in several tabs: every
+tab's unsaved files are saved first (a slow save is waited for, and no tab takes edits meanwhile), a file that cannot
+be saved in another tab, or that belongs to a project which is no longer open, keeps the editor running, as does a
+review comment or reply typed but not sent, and every tab shows that it has stopped. It requires Playwright and
+Chromium; set `LAUNCH_TEST_PORT` to change its first port (9021 by default; it uses the next two too).
 
 `node tests/submitcheck.browser.cjs` checks the Download panel's checks before submitting on a document with an
 undefined reference and citation, a wide line, a TODO, an author in the PDF properties, acknowledgements, a

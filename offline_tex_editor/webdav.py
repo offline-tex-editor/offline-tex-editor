@@ -50,7 +50,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote, unquote, urlsplit
 
-from . import project
+from . import launcher, project
 
 TIMEOUT = 60
 MAX_FILE = 256 * 2**20
@@ -1147,6 +1147,8 @@ def clone(root, url, user, ask_password):
     ask_password(prompt) when there is none. Returns a summary to print."""
     root.mkdir(parents=True, exist_ok=True)
     root = root.resolve()   # inside() compares resolved paths (a symlink, or a short name like RUNNER~1 on Windows)
+    if not any(root.iterdir()):   # a fresh download into a reused path, not a sync of an existing project
+        launcher.allow_shell_escape(root, False)
     try:
         connect(root, url, user)
     except NeedPassword:

@@ -8,6 +8,8 @@ import shutil
 import time
 from pathlib import Path
 
+from . import launcher
+
 EDITABLE = {'.tex', '.bib', '.sty', '.cls', '.bst', '.md', '.txt', '.csv', '.py', '.sh', '.tikz', '.bbx', '.cbx',
             '.lbx', '.dtx', '.ins', '.ltx', '.cfg', '.def', '.clo'}
 EDITABLE_NAMES = {'.latexmkrc', 'latexmkrc'}
@@ -210,6 +212,9 @@ def new_project(root, template):
     taken = [name for name in files if (root / name).exists()]
     if taken:
         raise ValueError(f'{" and ".join(taken)} already in {root}; nothing was written')
+    # Only after validating the destination: a failed --new must not revoke an existing project's permission.
+    # Clear a deleted project's grant before writing the first file, including for an explicit --root.
+    launcher.allow_shell_escape(root, False)
     for name, content in files.items():
         (root / name).write_bytes(content.encode('utf-8'))
     return f'Started {root / "main.tex"} from the {template} template'

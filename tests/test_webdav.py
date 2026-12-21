@@ -18,6 +18,7 @@ import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest.mock import patch
 from urllib.parse import quote, unquote, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -918,6 +919,18 @@ class Merging(DavCase):
 
 
 class Clone(DavCase):
+    def test_fresh_download_does_not_inherit_shell_escape(self):
+        self.connect(self.a)
+        self.sync(self.a)
+        target = Path(self.tmp.name) / 'paper'
+        with patch.object(server.launcher, 'data_home', return_value=Path(self.tmp.name) / 'data'):
+            server.launcher.allow_shell_escape(target, True)
+            webdav.clone(target, self.dav.url, 'alice', lambda prompt: 's3cret')
+            self.assertFalse(server.launcher.shell_escape_allowed(target))
+            server.launcher.allow_shell_escape(target, True)
+            webdav.clone(target, self.dav.url, 'alice', lambda prompt: 's3cret')
+            self.assertTrue(server.launcher.shell_escape_allowed(target))
+
     def test_clone_asks_for_the_password(self):
         self.connect(self.a)
         self.sync(self.a)
