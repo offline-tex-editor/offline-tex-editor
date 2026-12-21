@@ -3,7 +3,7 @@
 // travel with the text through git and WebDAV. The editor colours them, a click in one opens a card to accept or
 // reject it, and the Review panel lists them all.
 import { $, el, icon, app, state, project, store, pkey, api, post, setStatus, confirmClick, debounce } from './util.js';
-import { parseChanges, authorsOf, authorId, preambleEdit, decide, planEdit } from './tracked.js';
+import { parseChanges, authorsOf, authorId, preambleEdit, preambleEnd, decide, planEdit } from './tracked.js';
 import { avatar } from './comments.js';
 
 const cm = app.cm;
@@ -32,15 +32,6 @@ function lines(text) {
       return { line: lo, ch: i - starts[lo] };
     },
   };
-}
-
-// Where a file's document starts: changes cannot be marked before it. A file with no \begin{document} that loads
-// packages is a preamble of its own (input before \begin{document}), so nothing in it can be marked.
-function preambleEnd(text) {
-  const begin = text.search(/\\begin\s*\{document\}/);
-  if (begin >= 0) return begin;
-  return /\\(documentclass|usepackage|RequirePackage|ProvidesPackage|ProvidesFile)(?![A-Za-z])/.test(text.replace(/(^|[^\\])%.*$/gm, '$1'))
-    ? text.length : 0;
 }
 
 // ---------- every edit, while suggesting mode is on ----------
@@ -147,19 +138,23 @@ for (const [name, dir] of [['undo', 'undo'], ['redo', 'redo'], ['undoSelection',
 
 // ---------- turning it on and off ----------
 // The main file's text: from its open document, else from disk (as it is there, with its line breaks).
-async function mainText() {
-  const doc = app.docOf(project.main);
+const readError = 'Cannot read the original main file. Reload the project and try again.';
+async function mainText({ root, main: path } = project) {
+  if (root !== project.root || path !== project.main) return null;
+  const doc = app.docOf(path);
   if (doc) return { doc, text: textOf(doc) };
-  const r = await api('/api/file?path=' + encodeURIComponent(project.main));
-  return r.ok ? { text: r.content, mtime: r.mtime, encoding: r.encoding, eol: r.eol || '\n' } : null;
+  const r = await api('/api/file?path=' + encodeURIComponent(path));
+  if (!r.ok || r.root !== root || root !== project.root || path !== project.main) return null;
+  return { text: r.content, mtime: r.mtime, version: r.version, encoding: r.encoding, eol: r.eol || '\n' };
 }
 
 async function turnOn(quiet = false) {
   const name = app.reviewerName?.() || '';
   const fail = why => { setOn(false, '', quiet); if (!quiet) note(why); };
   if (!name) { fail('Write your name first: it goes with your suggestions.'); if (!quiet) $('reviewName').focus(); return; }
-  const main = await mainText();
-  if (!main) return fail(`${project.main} could not be read.`);
+  const target = { root: project.root, main: project.main };
+  const main = await mainText(target);
+  if (!main) return fail(readError);
   authors = authorsOf(main.text);
   const id = authorId(name, authors), edit = preambleEdit(main.text, name, id);
   if (edit?.error) return fail(`Suggesting mode needs ${edit.error}.`);
@@ -170,31 +165,35 @@ async function turnOn(quiet = false) {
        `${project.main} needs ${edit.text.trim().split('\n').length === 1 ? 'this line' : 'these lines'} before \\begin{document}:`),
     el('blockquote', {}, edit.text.trim()),
     el('div', { className: 'rvActions' },
-      el('button', { className: 'primary', onclick: () => addPreamble(name, id) }, 'Add and turn on'),
+      el('button', { className: 'primary', onclick: () => addPreamble(target, name, id, fail) }, 'Add and turn on'),
       el('button', { onclick: () => { $('suggestSetup').hidden = true; setOn(false); } }, 'Cancel')));
   $('suggestSetup').hidden = false;
 }
 
 // Put the lines in the main file (they may have changed since they were shown, so work them out again).
-async function addPreamble(name, id) {
+async function addPreamble(target, name, id, fail) {
   $('suggestSetup').hidden = true;
-  const main = await mainText();
-  if (!main) return note(`${project.main} could not be read.`);
+  const { root, main: path } = target;
+  const main = await mainText(target);
+  if (!main) return fail(readError);
   const edit = preambleEdit(main.text, name, id);
-  if (edit?.error) return note(`Suggesting mode needs ${edit.error}.`);
+  if (edit?.error) return fail(`Suggesting mode needs ${edit.error}.`);
   if (edit && main.doc) {
-    const clean = !app.isDirty(project.main);
+    const clean = !app.isDirty(path);
     applying = true;
     try { main.doc.replaceRange(edit.text, lines(main.text).pos(edit.at), undefined, '+suggest'); } finally { applying = false; }
-    if (clean && !(await app.save(project.main, { compile: false }))) return note(`Save ${project.main} to keep the new lines.`);
-    if (!clean) note(`Added the lines to ${project.main}: save it to keep them.`);
+    if (clean && !(await app.save(path, { compile: false }))) return fail(`Save ${path} to keep the new lines.`);
+    if (!clean) note(`Added the lines to ${path}: save it to keep them.`);
   } else if (edit) {
     const content = main.text.slice(0, edit.at) + edit.text.replace(/\n/g, main.eol) + main.text.slice(edit.at);
-    const r = await post('/api/file', { path: project.main, content, mtime: main.mtime, encoding: main.encoding });
-    if (!r.ok) return note(`${project.main} could not be saved: ${r.error || r.status}`);
+    const r = await post('/api/file', { path, root, content, mtime: main.mtime,
+                                       version: main.version, encoding: main.encoding });
+    if (!r.ok) return fail(`${path} could not be saved: ${r.error || r.status}`);
     app.filesChanged?.();
   }
-  authors = authorsOf((await mainText())?.text || '');
+  const saved = await mainText(target);
+  if (!saved) return fail(readError);
+  authors = authorsOf(saved.text);
   setOn(true, id);
   if (on && edit && main.doc) floors.get(main.doc).why = 'preamble';
 }

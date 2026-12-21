@@ -1,7 +1,7 @@
 // Tests for suggesting mode (offline_tex_editor/static/tracked.js). Run with: node --test tests/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseChanges, authorsOf, authorId, preambleEdit, decide, planEdit, conflictBlocks } from '../offline_tex_editor/static/tracked.js';
+import { parseChanges, authorsOf, authorId, preambleEdit, preambleEnd, decide, planEdit, conflictBlocks } from '../offline_tex_editor/static/tracked.js';
 
 const ME = 'AL';
 // Apply one edit as the editor would: `marked` has | at the cursor, or « » around a selection. Returns the text with |
@@ -33,6 +33,37 @@ test('changes are found, with their author and bodies', () => {
   assert.equal(text.slice(parseChanges(text)[2].from, parseChanges(text)[2].to), '\\replaced[id=AL]{this} {that}');
   assert.deepEqual(parseChanges('line\\\\added{x} and \\added{unclosed'), []);   // a line break, then text; not closed
   assert.deepEqual(parseChanges('\\added{anonymous}').map(c => c.id), ['']);
+});
+
+test('review leaves comments, inline examples and code blocks intact', () => {
+  const examples = [
+    '% 📝 \\replaced{comment}{original} \\begin{verbatim}',
+    '\\verb|% \\deleted{literal}| \\verb*+\\added{literal}+',
+    '\\lstinline[language=TeX]!\\deleted{example}! \\lstinline{\\added{literal}}',
+    ...['verbatim', 'verbatim*', 'Verbatim', 'lstlisting', 'minted', 'comment', 'filecontents*'].map(env =>
+      '\\begin{' + env + '}\n\\deleted{example}\n\\end{' + env + '}'),
+    '\\\\\\\\added{line breaks} \\\\% \\added{comment}',
+    '50\\% \\url{a%20b} \\verb|%| ',
+  ].join('\r\n');
+  const text = examples + '\\replaced{new % } ignored\ntext}{old}';
+  const changes = parseChanges(text);
+  assert.equal(changes.length, 1);
+  for (const accept of [true, false]) {
+    const d = decide(text, changes[0], accept);
+    assert.equal(text.slice(0, d.from) + d.text + text.slice(d.to), examples + (accept ? 'new % } ignored\ntext' : 'old'));
+  }
+  assert.deepEqual(parseChanges('\\begin{verbatim}\n\\added{unfinished example}'), []);
+});
+
+test('setup ignores example authors, packages and document starts', () => {
+  const pre = '% \\begin{document}\n\\begin{filecontents}{demo.tex}\n\\usepackage{changes}\n' +
+    '\\definechangesauthor[name={Ada}]{A}\n\\end{filecontents}\n';
+  const text = pre + '\\begin{document}';
+  assert.equal(authorsOf(text).size, 0);
+  assert.equal(preambleEnd(text), pre.length);
+  assert.deepEqual(preambleEdit(text, 'Ada', 'A'), {
+    at: pre.length, text: '\\usepackage{changes}\n\\definechangesauthor[name={Ada}]{A}\n',
+  });
 });
 
 test('authors and their ids', () => {
@@ -274,4 +305,3 @@ test('a merge conflict is resolved without marks, and its markers stay at the st
   assert.equal(edit(text.replace('After', '|After'), 'x'), text.replace('After', '\\added[id=AL]{x|}After'));
   assert.equal(edit(text.replace('Before', 'Before|'), '!'), text.replace('Before', 'Before\\added[id=AL]{!|}'));
 });
-

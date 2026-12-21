@@ -304,6 +304,50 @@ const { chromium } = require('playwright');
     assert.match(await status(), /^Undo stops where main\.tex was loaded from disk: undoing further is not marked/);
     assert.ok(await suggesting());
 
+    // With main.tex closed, setup must not follow a project switch, even between reading and saving the file.
+    await page.locator('#suggestPill').click();
+    await page.evaluate(async () => {
+      const { app } = await import('/static/util.js');
+      await app.openFile('sections/introduction.tex');
+      app.closeTab('main.tex');
+    });
+    const other = fs.mkdtempSync(path.join(os.tmpdir(), 'ote-other-'));
+    const switchTo = async path => {
+      for (let n = 0; n < 200; n++) {
+        const r = await page.request.post(url + '/api/project/folder', { data: { path } });
+        if (r.ok()) return;
+        if (r.status() !== 409) throw new Error(await r.text());
+        await pause();   // Ctrl+S may still be compiling
+      }
+      throw new Error('Timed out waiting for the compile before switching projects');
+    };
+    const add = page.locator('#suggestSetup button', { hasText: 'Add and turn on' });
+    try {
+      const original = onDisk(), copy = path.join(other, 'main.tex');
+      fs.copyFileSync(path.join(root, 'main.tex'), copy);
+      // Make the files identical so only the project guard can reject a stale POST.
+      for (const folder of [root, other]) fs.utimesSync(path.join(folder, 'main.tex'), 1700000000, 1700000000);
+      for (const atSave of [false, true]) {
+        await turnOn('New Reviewer');
+        await add.waitFor();
+        if (atSave) {
+          await page.route('**/api/file', async route => {
+            await switchTo(other);
+            await route.continue();
+          }, { times: 1 });
+        } else await switchTo(other);
+        await add.click();
+        await wait(() => !document.querySelector('#suggestToggle').checked);
+        assert.equal(await suggesting(), false);
+        assert.match(await page.locator('#reviewNote').textContent(), atSave ? /another project/ : /Reload the project/);
+        assert.equal(onDisk(), original);
+        assert.equal(fs.readFileSync(copy, 'utf8'), original);
+        await switchTo(root);
+      }
+    } finally {
+      fs.rmSync(other, { recursive: true, force: true });
+    }
+
     assert.deepEqual(errors, []); assert.deepEqual(external, []);
     console.log('Browser passed: turning suggesting on adds the package and author and saves, typing/Backspace/Delete/replace marked as you type, undo, LaTeX typed in a suggestion, refusals with reasons, colours, count and list, the card (click, reject, Escape), accept from the panel, comments beside it, the result compiles twice, reject all, .bib and replace-all refused, the pill turns it off, kept after a reload, a new name needs turning on again, undo and redo stop where suggesting began (also for the preamble lines and a file loaded from disk) and doing it again turns it off.');
   } finally {

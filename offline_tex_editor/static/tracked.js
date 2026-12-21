@@ -17,13 +17,41 @@ function closeOf(text, open) {
   return -1;
 }
 
+// Hide examples and comments before looking for commands or matching braces. Keep UTF-16 offsets so edits
+// always use the original text. Consume escaped backslashes and percent signs before the next match.
+function activeSource(text) {
+  const token = /%[^\r\n]*|\\\\|\\%|\\begin\s*\{([^{}]+)\}|\\(?:url|href)\s*\{[^{}]*\}|\\(verb(?![A-Za-z@])\*?|lstinline(?![A-Za-z@])\*?(?:\[[^\]\r\n]*\])?)(\S)/g;
+  let out = '', start = 0;
+  for (let m; (m = token.exec(text));) {
+    if (m[0] === '\\%') continue;
+    if (m[1]) {
+      if (!VERBATIM.includes(m[1])) continue;
+      const end = '\\end{' + m[1] + '}', at = text.indexOf(end, token.lastIndex);
+      token.lastIndex = at < 0 ? text.length : at + end.length;
+    } else if (m[2]) {
+      const delim = m[3];
+      let i = token.lastIndex;
+      if (m[2].startsWith('lstinline') && delim === '{') {
+        const end = closeOf(text, i);
+        token.lastIndex = end < 0 ? text.length : end;
+      } else {
+        while (i < text.length && text[i] !== delim && text[i] !== '\n' && text[i] !== '\r') i++;
+        token.lastIndex = text[i] === delim ? i + 1 : i;
+      }
+    }
+    out += text.slice(start, m.index) + (m[0][0] === '%' ? ' ' : '_').repeat(token.lastIndex - m.index);
+    start = token.lastIndex;
+  }
+  return out + text.slice(start);
+}
+
 // Every change in the text, in order: {kind, id, from, to, parts: [{from, to}]}. from..to is the whole markup; parts
 // are the bodies (for \replaced: the new text, then the old). Changes inside other changes are not listed.
 export function parseChanges(text) {
+  text = activeSource(text);
   const out = [];
   START.lastIndex = 0;
   for (let m; (m = START.exec(text));) {
-    if (text[m.index - 1] === '\\' && text[m.index - 2] !== '\\') continue;   // \\added is a line break, then text
     const open = m.index + m[0].length, close = closeOf(text, open);
     if (close < 0) continue;
     const parts = [{ from: open, to: close - 1 }];
@@ -45,7 +73,7 @@ export function parseChanges(text) {
 // The authors the text declares: id -> name, from \definechangesauthor[name={Ada Lovelace}, ...]{AL}.
 export function authorsOf(text) {
   const out = new Map();
-  for (const m of text.matchAll(/\\definechangesauthor\s*(?:\[([^\]]*)\])?\s*\{([^}]*)\}/g)) {
+  for (const m of activeSource(text).matchAll(/\\definechangesauthor\s*(?:\[([^\]]*)\])?\s*\{([^}]*)\}/g)) {
     const name = /name\s*=\s*(?:\{([^}]*)\}|([^,]+))/.exec(m[1] || '');
     out.set(m[2].trim(), (name ? (name[1] ?? name[2]) : m[2]).trim());
   }
@@ -65,12 +93,23 @@ export function authorId(name, authors) {
   return id;
 }
 
+// Where a file's document starts: changes cannot be marked before it. A file with no \begin{document} that loads
+// packages is a preamble of its own (input before \begin{document}), so nothing in it can be marked.
+export function preambleEnd(text) {
+  text = activeSource(text);
+  const begin = text.search(/\\begin\s*\{document\}/);
+  if (begin >= 0) return begin;
+  return /\\(documentclass|usepackage|RequirePackage|ProvidesPackage|ProvidesFile)(?![A-Za-z])/.test(text)
+    ? text.length : 0;
+}
+
 // What the main file needs for `name` to suggest changes, as {at, text} to insert, or null when it has it already.
 // The lines go just before \begin{document}, after the packages. {error} when there is no \begin{document}.
 export function preambleEdit(main, name, id) {
+  main = activeSource(main);
   const begin = main.search(/\\begin\s*\{document\}/);
   if (begin < 0) return { error: 'the main file has no \\begin{document}' };
-  const head = main.slice(0, begin).replace(/(^|[^\\])%.*$/gm, '$1');
+  const head = main.slice(0, begin);
   const lines = [];
   if (!/\\usepackage\s*(\[[^\]]*\])?\s*\{[^}]*\bchanges\b[^}]*\}/.test(head)) lines.push('\\usepackage{changes}');
   if (!authorsOf(head).has(id)) lines.push(`\\definechangesauthor[name={${lineName(name)}}]{${id}}`);
@@ -119,7 +158,7 @@ const TAKES_ARG = new Set(`hat bar vec tilde dot ddot dddot check breve acute gr
 const TWO_ARGS = new Set(`frac dfrac tfrac cfrac binom dbinom tbinom overset underset stackrel textcolor colorbox parbox
   raisebox href`.split(/\s+/));
 const MATH_OPTIONAL = new Set(['sqrt', 'xrightarrow', 'xleftarrow']);
-const VERBATIM = ['verbatim', 'verbatim*', 'Verbatim', 'lstlisting', 'minted', 'comment', 'filecontents'];
+const VERBATIM = ['verbatim', 'verbatim*', 'Verbatim', 'lstlisting', 'minted', 'comment', 'filecontents', 'filecontents*'];
 const STRUCTURE = 'begin|end|item|part|chapter|section|subsection|subsubsection|paragraph|subparagraph|verb|lstinline|' +
                   'footnote|footnotemark|footnotetext|thanks|marginpar|par';
 const LETTER = /[A-Za-z@]/;
