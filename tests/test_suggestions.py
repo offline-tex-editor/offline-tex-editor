@@ -3,6 +3,7 @@ panel). Standard library only:
 
     python3 -m unittest discover -s tests -v
 """
+import functools
 import shutil
 import subprocess
 import sys
@@ -30,12 +31,26 @@ def suggesting(text, name, id, old, new):
     return text.replace(old, new.replace('ID', id))
 
 
+def put(path, text):
+    """Write text with \\n line breaks on every system (write_text writes \\r\\n on Windows)."""
+    path.write_bytes(text.encode())
+
+
+@functools.lru_cache(maxsize=None)
+def have_changes():
+    """Whether pdflatex and the changes package are installed (on Debian and Ubuntu: texlive-latex-extra)."""
+    if shutil.which('pdflatex') is None or shutil.which('kpsewhich') is None:
+        return False
+    return bool(subprocess.run(['kpsewhich', 'changes.sty'], capture_output=True, text=True).stdout.strip())
+
+
 def compiles(test, text):
-    """Check that the text builds with pdflatex (twice, so a broken .aux shows), when pdflatex is installed."""
-    if shutil.which('pdflatex') is None:
+    """Check that the text builds with pdflatex (twice, so a broken .aux shows), when it and the changes package
+    are installed."""
+    if not have_changes():
         return
     with tempfile.TemporaryDirectory() as d:
-        Path(d, 'main.tex').write_text(text)
+        put(Path(d, 'main.tex'), text)
         for _ in range(2):
             p = subprocess.run(['pdflatex', '-halt-on-error', '-interaction=nonstopmode', 'main.tex'], cwd=d,
                                capture_output=True, text=True, timeout=300)
@@ -111,15 +126,15 @@ class TeamDav(DavCase):
 
     def setUp(self):
         super().setUp()
-        (self.a / 'main.tex').write_text(MAIN)
+        put(self.a / 'main.tex', MAIN)
         self.both()
 
     def text(self, root):
         return (root / 'main.tex').read_text()
 
     def test_starting_to_suggest_at_the_same_time(self):
-        (self.a / 'main.tex').write_text(suggesting(MAIN, 'Ada Lovelace', 'AL', 'The cat', 'The \\added[id=ID]{big }cat'))
-        (self.b / 'main.tex').write_text(suggesting(MAIN, 'Bob Brown', 'BB', 'old ', '\\deleted[id=ID]{old }'))
+        put(self.a / 'main.tex', suggesting(MAIN, 'Ada Lovelace', 'AL', 'The cat', 'The \\added[id=ID]{big }cat'))
+        put(self.b / 'main.tex', suggesting(MAIN, 'Bob Brown', 'BB', 'old ', '\\deleted[id=ID]{old }'))
         self.assertEqual(self.sync(self.a)['uploaded'], ['main.tex'])
         r = self.sync(self.b)
         self.assertEqual((r['merged'], r['conflicts']), (['main.tex'], []))
@@ -134,8 +149,8 @@ class TeamDav(DavCase):
         compiles(self, merged)
 
         # Bob accepts Ada's suggestion while Ada suggests something else; then a third person joins
-        (self.b / 'main.tex').write_text(merged.replace('\\added[id=AL]{big }', 'big '))
-        (self.a / 'main.tex').write_text(merged.replace('second', '\\replaced[id=AL]{next}{second}'))
+        put(self.b / 'main.tex', merged.replace('\\added[id=AL]{big }', 'big '))
+        put(self.a / 'main.tex', merged.replace('second', '\\replaced[id=AL]{next}{second}'))
         self.sync(self.a)
         self.assertEqual(self.sync(self.b)['merged'], ['main.tex'])
         self.sync(self.a)
@@ -146,8 +161,8 @@ class TeamDav(DavCase):
         compiles(self, both)
 
     def test_two_people_with_the_same_id_keep_the_conflict(self):
-        (self.a / 'main.tex').write_text(suggesting(MAIN, 'Ada Lovelace', 'AL', 'cat', '\\added[id=ID]{big }cat'))
-        (self.b / 'main.tex').write_text(suggesting(MAIN, 'Alan Lee', 'AL', 'dog', '\\added[id=ID]{grey }dog'))
+        put(self.a / 'main.tex', suggesting(MAIN, 'Ada Lovelace', 'AL', 'cat', '\\added[id=ID]{big }cat'))
+        put(self.b / 'main.tex', suggesting(MAIN, 'Alan Lee', 'AL', 'dog', '\\added[id=ID]{grey }dog'))
         self.sync(self.a)
         r = self.sync(self.b)
         self.assertEqual(r['conflicts'], ['main.tex'])
@@ -156,12 +171,12 @@ class TeamDav(DavCase):
         self.assertEqual(self.sync(self.b)['blocked'], [{'path': 'main.tex', 'why': 'conflict markers'}])
 
     def test_suggestions_on_the_same_words_conflict_as_edits_do(self):
-        (self.a / 'main.tex').write_text(suggesting(MAIN, 'Ada Lovelace', 'AL', 'cat', '\\added[id=ID]{big }cat'))
+        put(self.a / 'main.tex', suggesting(MAIN, 'Ada Lovelace', 'AL', 'cat', '\\added[id=ID]{big }cat'))
         self.sync(self.a)
         self.sync(self.b)
         base = self.text(self.b)
-        (self.a / 'main.tex').write_text(base.replace('mat', '\\replaced[id=AL]{rug}{mat}'))
-        (self.b / 'main.tex').write_text(base.replace('\\added[id=AL]{big }', ''))   # Bob rejects it
+        put(self.a / 'main.tex', base.replace('mat', '\\replaced[id=AL]{rug}{mat}'))
+        put(self.b / 'main.tex', base.replace('\\added[id=AL]{big }', ''))   # Bob rejects it
         self.sync(self.a)
         r = self.sync(self.b)
         self.assertEqual(r['conflicts'], ['main.tex'])
@@ -182,7 +197,7 @@ class TeamGit(unittest.TestCase):
         remote, self.a, self.b = base / 'remote.git', base / 'ada', base / 'bob'
         self.git(base, 'init', '-q', '--bare', '-b', 'main', str(remote))
         self.a.mkdir()
-        (self.a / 'main.tex').write_text(MAIN)
+        put(self.a / 'main.tex', MAIN)
         self.git(self.a, 'init', '-q', '-b', 'main')
         self.identity(self.a)
         self.git(self.a, 'add', '-A')
@@ -200,7 +215,7 @@ class TeamGit(unittest.TestCase):
             self.git(repo, 'config', k, v)
 
     def save_and_commit(self, root, text, message):
-        (root / 'main.tex').write_text(text)
+        put(root / 'main.tex', text)
         gitapi.stage(root, [], everything=True)
         gitapi.commit(root, message)
 
