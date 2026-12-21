@@ -2,6 +2,7 @@
 import http.server
 import io
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -232,7 +233,7 @@ class Tools(unittest.TestCase):
         other = Path(self.tmp.name) / 'other'
         other.mkdir()
         self.mcp.editor.root = other.resolve()
-        with self.assertRaisesRegex(mcp.ToolError, f'has {self.root} open, not'):
+        with self.assertRaisesRegex(mcp.ToolError, f'has {re.escape(str(self.root))} open, not'):
             self.tool('read_file', path='main.tex')
 
     def test_read_file_numbers_lines_and_reads_in_parts(self):
