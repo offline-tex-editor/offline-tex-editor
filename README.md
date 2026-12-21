@@ -265,8 +265,8 @@ TeX installation, so reports are welcome.
   restores every file to that version (files made since then go to `build/.editor-trash/`; the main document is
   never deleted), compares it with now, and labels it, for example "Submitted to the journal"; the Labels tab lists
   only labelled versions
-- Your edits are signed with the name you set in the History panel, else your git `user.name` (or your login
-  name). What a git pull brings in is signed by the authors of its commits; WebDAV syncs and changes made by other
+- Your edits are signed with your name from the Review or History panel (the same name signs your comments), else
+  your git `user.name` (or your login name). What a git pull brings in is signed by the authors of its commits; WebDAV syncs and changes made by other
   programs are marked as such
 - It is kept on your computer in `build/.editor-history/` (text files up to 4 MB), compressed, each version once,
   and never uploaded or committed. Deleting `build/` deletes it

@@ -1,7 +1,7 @@
 // The History panel: every recorded version of the project's text files, newest first, with who changed what. Click
 // an entry to see its changes over the editor (Shift+click another to see a range), hover a change to see who made it
 // and when, restore a file or the whole project, and label versions.
-import { $, el, icon, app, state, store, author, api, post, setStatus, confirmClick, debounce } from './util.js';
+import { $, el, icon, app, state, author, api, post, setStatus, confirmClick, debounce } from './util.js';
 import { hueOf, dayLabel, timeLabel, fullTime, shortTime, sameDay, viewTitle, names, sourceLabel, describe, tipText, layout } from './historyfmt.js';
 import { modeFor } from './editor.js';
 
@@ -81,18 +81,23 @@ function renderWho() {
   $('histWho').replaceChildren('Your edits are recorded as ', personChip(name), ' ',
     el('button', { className: 'link', onclick: editName }, 'Change'));
 }
+// The name written in the Review panel is the same one (unless it is being changed here).
+$('reviewName').addEventListener('input', () => {
+  author.name = $('reviewName').value;
+  if (!$('histWho').querySelector('input')) renderWho();
+});
 
 function editName() {
-  const input = attrs(el('input', { value: author.name || me, maxLength: 100, spellcheck: false }), { 'aria-label': 'Your name in the history' });
+  const input = attrs(el('input', { value: author.name || me, maxLength: 100, spellcheck: false }), { 'aria-label': 'Your name' });
   const done = keep => {
-    if (keep) { author.name = input.value.trim(); store.set('authorName', author.name); }
+    if (keep) { author.name = input.value; $('reviewName').value = author.name; }
     renderWho();
   };
   input.onkeydown = e => { if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); };
-  $('histWho').replaceChildren(el('label', { className: 'field' }, 'Your name in the history', input),
+  $('histWho').replaceChildren(el('label', { className: 'field' }, 'Your name', input),
     el('div', { className: 'row' }, el('button', { className: 'primary', onclick: () => done(true) }, 'Save'),
        el('button', { onclick: () => done(false) }, 'Cancel')),
-    el('p', { className: 'note' }, 'Leave it empty to use your git user.name (or login name).'));
+    el('p', { className: 'note' }, 'It also signs your review comments. Leave it empty to use your git user.name (or login name).'));
   input.focus(); input.select();
 }
 

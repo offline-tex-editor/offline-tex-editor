@@ -76,10 +76,15 @@ const { chromium } = require('playwright');
 
     // Two people edit, and the second one's edit of a far-away paragraph makes "more changes" show.
     await setName('Ada Lovelace');
+    assert.equal(await page.locator('#reviewName').inputValue(), 'Ada Lovelace');   // the name review comments use too
     await page.locator('#sideTabs [data-tab="files"]').click();
     await edit('main.tex', [{ line: 4, ch: -1, text: ' It also looks at quantum programs.' }]);
     await edit('main.tex', [{ line: 10, ch: 0, toLine: 11, toCh: 0, text: '' }]);
-    await setName('Alan Turing');
+    // A name written in the Review panel is the same one: it signs the next edits.
+    await page.locator('#sideTabs [data-tab="review"]').click();
+    await page.locator('#reviewName').fill('Alan Turing');
+    await page.locator('#sideTabs [data-tab="history"]').click();
+    assert.match(await page.locator('#histWho').textContent(), /recorded as Alan Turing/);
     await page.locator('#sideTabs [data-tab="files"]').click();
     const at = para(97).indexOf('software testing');   // line 100, after Ada deleted a line above it
     await edit('main.tex', [{ line: 99, ch: at, toLine: 99, toCh: at + 16, text: 'vulnerability detection' }]);
@@ -256,6 +261,13 @@ const { chromium } = require('playwright');
     await page.locator('#hvBody .hx-add', { hasText: 'quantum' }).hover();
     await wait(() => !document.querySelector('#hvTip').hidden);
     await shot('07-dark.png');
+
+    // After a reload, the name is still the one in both panels.
+    await page.reload();
+    await wait(async () => (await import('/static/util.js')).state.current === 'main.tex');
+    assert.equal(await page.locator('#reviewName').inputValue(), 'Alan Turing');
+    await page.locator('#sideTabs [data-tab="history"]').click();
+    await wait(() => /recorded as Alan Turing/.test(document.querySelector('#histWho').textContent));
 
     assert.deepEqual(errors, []);
     assert.deepEqual(external, []);

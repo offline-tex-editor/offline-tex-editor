@@ -32,9 +32,13 @@ export const store = {
 // Per-project settings: every project is served from the same origin, so key them by the project root.
 export const pkey = k => `${k}@${project.root}`;
 
-// The name edits are recorded under in the project's history (History panel). Sent with every request; without it
-// the server uses git's user.name. URI-encoded, as a header holds only Latin-1.
-export const author = { name: store.get('authorName', '') };
+// Your name, as written in the Review panel (or the History panel): it signs your review comments and the edits
+// recorded in the project's history. Sent with every request; without it the server uses git's user.name.
+// URI-encoded, as a header holds only Latin-1.
+export const author = {
+  get name() { return store.get('reviewName', '').trim(); },
+  set name(value) { store.set('reviewName', value.trim()); },
+};
 
 export async function api(url, opts = {}) {
   try {
