@@ -1,6 +1,6 @@
 // The file list: tree, filter, new/rename/delete, selecting several (download or delete them together), upload
 // (button or drag and drop), image and PDF previews.
-import { $, el, app, state, project, store, pkey, api, post, setStatus, dirOf, baseName, icon, confirmClick } from './util.js';
+import { $, el, app, state, project, store, pkey, api, post, setStatus, dirOf, baseName, icon, cancelConfirm, confirmClick } from './util.js';
 import { rangeBetween, topmost, forDeleting, deletionReport, renameSelection, stillSelected } from './selection.js';
 import { currentFolder, followRename, stillListed } from './folders.js';
 import { figureFolder, pastedName, texSafeName, includeGraphics } from './paths.js';
@@ -151,10 +151,7 @@ $('selDownload').onclick = async () => {
 const unsavedPaths = () => [...document.querySelectorAll('#tabs .tab')].map(t => t.dataset.path).filter(p => app.isDirty(p));
 const deleteContext = () => JSON.stringify([[...selected].sort(), project.main, unsavedPaths().sort()]);
 function resetDeleteConfirmation() {
-  const button = $('selDelete');
-  delete button.dataset.armed;
-  button.textContent = button.dataset.label || 'Delete';
-  button.classList.remove('danger');
+  cancelConfirm($('selDelete'));
   deleteConfirmation = null;
 }
 $('selDelete').onclick = () => {
@@ -342,7 +339,7 @@ app.cm.on('drop', (cm, e) => {
 
 // ---------- previews ----------
 export async function preview(path) {
-  app.showEditor();
+  app.showEditor(); app.closeHistory?.();
   const body = $('previewBody');
   body.replaceChildren(el('div', { className: 'muted' }, 'Loading…'));
   $('previewTitle').textContent = path; $('preview').hidden = false;

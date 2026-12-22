@@ -3,7 +3,7 @@ import { $, el, app, state, store, pkey, api, post, setStatus, baseName, debounc
 import { toggleWrap } from './wrap.js';
 
 const TEX = /\.(tex|sty|cls|bib|bst|tikz|bbx|cbx|lbx|dtx|ins|ltx|cfg|def|clo)$/;
-const modeFor = p => p.endsWith('.py') ? 'python' : p.endsWith('.md') ? 'markdown' : TEX.test(p) ? 'stex' : 'text/plain';
+export const modeFor = p => p.endsWith('.py') ? 'python' : p.endsWith('.md') ? 'markdown' : TEX.test(p) ? 'stex' : 'text/plain';
 
 // contenteditable input is what lets the browser spell-check; spell check itself is a separate, switchable option.
 export const cm = CodeMirror.fromTextArea($('ed'), {
@@ -103,7 +103,7 @@ export async function openFile(path, line, opts = {}) {
   if (!docs.has(path)) { if (!(await loadDoc(path))) return false; }
   else checkExternalChange(path);
   if (opts.reveal !== false) app.showEditor?.();
-  app.closePreview?.();
+  app.closePreview?.(); app.closeHistory?.();
   if (state.current !== path) { cm.swapDoc(docs.get(path).doc); state.current = path; store.set(pkey('lastFile'), path); }
   if (!tabs.includes(path)) { tabs.push(path); saveTabs(); }
   renderTabs(); hideBanner(); markErrors(); markConflicts(); refreshDirty();

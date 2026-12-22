@@ -5,7 +5,7 @@ import { $, el, app, state, api, post, setStatus } from './util.js';
 let diffPath = null, showingChanges = false, commit = null;
 
 function open(title, canOpen, rev = null) {
-  app.showEditor();
+  app.showEditor(); app.closeHistory?.();
   commit = rev; $('diffPdf').hidden = !rev;
   $('diffTitle').textContent = title; $('diffOpen').hidden = !canOpen;
   $('diffView').hidden = false; $('diffBody').scrollTop = 0;

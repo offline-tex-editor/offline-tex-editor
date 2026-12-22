@@ -31,15 +31,16 @@ import stat
 import subprocess
 import sys
 import tarfile
+import tempfile
 import threading
 import time
 import webbrowser
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path, PurePosixPath
-from urllib.parse import parse_qs, quote, urlparse, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlparse, urlsplit
 
-from . import __version__, ai, comments, gitapi, github, grammar, latexlog, launcher, mcp, project, webdav
+from . import __version__, ai, comments, gitapi, github, grammar, history, latexlog, launcher, mcp, project, webdav
 
 HERE = Path(__file__).resolve().parent
 STATIC = {'static': HERE / 'static', 'vendor': HERE / 'vendor'}
@@ -75,6 +76,7 @@ last_compile = {}
 ai_manager = ai.Manager()
 project_lock = threading.Lock()
 recent_lock = threading.RLock()
+request_local = threading.local()   # who sent the request being answered (the X-Author header)
 PROJECT_OPTIONS = {}
 NO_INITIAL_COMPILE = False
 MAX_PROJECT_ZIP = 46 * 1024 * 1024
@@ -823,6 +825,7 @@ def fs_new(b):
                 raise UserError('a new file needs an editable extension such as .tex or .bib')
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_bytes(b'')
+            record([rel_of(p)])
     return {'path': rel_of(p)}
 
 
@@ -840,9 +843,13 @@ def fs_rename(b):
             raise UserError('cannot move a folder into itself')
         dst.parent.mkdir(parents=True, exist_ok=True)
         main = ROOT / MAIN
+        old, new = rel_of(a), rel_of(dst)
+        moved = [f for f in list_files() if f == old or f.startswith(old + '/')]
+        record([old], 'outside')
         a.rename(dst)
         if main == a or a in main.parents:  # keep compiling the same document
             MAIN = rel_of(dst / main.relative_to(a)) if main != a else rel_of(dst)
+        record([old, new], renames={f: new + f[len(old):] for f in moved})
     return {'path': rel_of(dst), 'main': MAIN}
 
 
@@ -854,7 +861,10 @@ def fs_delete(b):
         main = ROOT / MAIN
         if p == main or p in main.parents:
             raise UserError('this is the main document (or its folder); choose another main document first')
+        rel = rel_of(p)
+        record([rel], 'outside')
         dest = project.trash(ROOT, p)  # not deleted, so a mistake can be undone
+        record([rel])
     return {'trash': rel_of(dest)}
 
 
@@ -869,9 +879,299 @@ def fs_upload(b):
     with fs_lock:
         if p.exists() and not b.get('replace'):
             raise Conflict({'error': f"{b['path']} already exists", 'exists': True})
+        record([rel_of(p)], 'outside')
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_bytes(data)
+        record([rel_of(p)])
     return {'path': rel_of(p), 'size': len(data)}
+
+
+# ---------- history ----------
+# Every change to the text files is recorded in .editor-history/ (see history.py), with who made it: the name the
+# page sends (X-Author), else git's user.name, else the login name. Recording never fails what the user did.
+# --no-history turns it off.
+
+HISTORY = True
+_fallback_author = {}
+
+
+def fallback_author():
+    """The name to record edits under when the page sends none: git's user.name, else the login name."""
+    cached = _fallback_author.get(ROOT)
+    if cached and time.time() - cached[1] < 60:
+        return cached[0]
+    name = ''
+    if shutil.which('git'):
+        try:
+            p = subprocess.run(['git', 'config', 'user.name'], cwd=ROOT, capture_output=True, text=True,
+                               encoding='utf-8', errors='replace', timeout=5, env=gitapi.ENV)
+            name = history.clean_name(p.stdout)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    if not name:
+        try:
+            name = history.clean_name(getpass.getuser())
+        except (OSError, KeyError, ImportError):  # no login name (no USER variable, no password entry)
+            pass
+    _fallback_author[ROOT] = (name or 'Me', time.time())
+    return name or 'Me'
+
+
+def author():
+    return getattr(request_local, 'author', '') or fallback_author()
+
+
+def record(paths=None, source='edit', authors=None, **kw):
+    """Record changes to `paths` (None: every file) in the history. Edits and restores are signed by the person who
+    asked for them; changes from outside the editor by nobody."""
+    if ROOT is None or not HISTORY:
+        return None
+    if authors is None:
+        authors = [author()] if source in ('edit', 'restore') else []
+    try:
+        h = history.of(ROOT)
+        if paths is None and source == 'outside':
+            return h.scan()
+        return h.track(paths, authors, source, **kw)
+    except Exception as e:  # the history is a convenience; never fail a save over it
+        print(f'history: {e!r}', flush=True)
+        return None
+
+
+def scan_soon():
+    """Notice what changed while the editor was not running (in the background: it reads every file once)."""
+    root = ROOT
+    threading.Thread(target=lambda: root == ROOT and record(None, 'outside'), daemon=True).start()
+
+
+def git_head():
+    try:
+        p = gitapi.run(ROOT, 'rev-parse', '--verify', '--quiet', 'HEAD', check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return p.stdout.strip() if p.returncode == 0 else None
+
+
+def git_authors(before):
+    """(authors, {file: authors}) of the commits a git operation brought in: those between HEAD before and after it,
+    or the ones being merged."""
+    after = git_head()
+    try:
+        top = gitapi.repo_top(ROOT)
+        merging = gitapi.git_path(top, 'MERGE_HEAD').exists()
+    except (gitapi.GitError, OSError, subprocess.TimeoutExpired):
+        return [], {}
+    span = 'HEAD..MERGE_HEAD' if merging else f'{before}..{after}' if before and after and before != after else None
+    if span is None:
+        return [], {}
+    try:
+        p = gitapi.run(ROOT, '-c', 'core.quotePath=false', 'log', '--relative', '--name-only', '--format=%x01%an',
+                       span, '--', '.', check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return [], {}
+    everyone, by_file, name = [], {}, None
+    for line in p.stdout.splitlines():
+        if line.startswith('\x01'):
+            name = history.clean_name(line[1:])
+            if name and name not in everyone:
+                everyone.append(name)
+        elif line and name:
+            names = by_file.setdefault(line, [])
+            if name not in names:
+                names.append(name)
+    return everyone, by_file
+
+
+def git_recorded(op):
+    """A git operation that changes files: what it changed is recorded as coming from git, by the commits' authors."""
+    def run(b):
+        record(None, 'outside')
+        before = git_head()
+        h = history.of(ROOT)
+        try:
+            with h.busy():
+                return op(b)
+        finally:
+            everyone, by_file = git_authors(before)
+            record(None, 'git', everyone, file_authors=by_file)
+    return run
+
+
+def project_history(b):
+    """The history of the project the page shows. Refused for a page left open on another project, which would
+    otherwise see, restore or label the history of the one open now. Restores and labels call it under project_lock,
+    so the project cannot change while they run."""
+    same_project(b)
+    if not HISTORY:
+        raise UserError('the history is off: the editor was started with --no-history')
+    return history.of(ROOT)
+
+
+def h_history(q):
+    if not HISTORY:
+        same_project(q)
+        return {'off': True, 'root': str(ROOT)}
+    h = project_history(q)
+    if not q.get('before'):
+        record(None, 'outside')
+    try:
+        limit = max(1, min(500, int(q.get('limit') or 100)))
+    except ValueError:
+        raise UserError('limit must be a number')
+    return dict(h.page(q.get('before') or None, limit, q.get('labels') == '1'), me=fallback_author(), root=str(ROOT))
+
+
+def h_history_changes(q):
+    h = project_history(q)
+    to = q.get('to') or ''
+    path = q.get('path') or None
+    if path is not None and not history.valid_rel(path):
+        raise UserError(f'{path} is not a text file of the project')
+    return h.changes(q.get('from') or to, to, path)
+
+
+def write_atomic(p, data):
+    p.parent.mkdir(parents=True, exist_ok=True)
+    f = tempfile.NamedTemporaryFile(dir=p.parent, delete=False)
+    tmp = Path(f.name)
+    try:
+        with f:
+            f.write(data)
+        if p.exists():
+            shutil.copymode(p, tmp)
+        os.replace(tmp, p)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def restorable(rel):
+    """The path to write rel to: a text file inside the project, not in build/ or .git/."""
+    if not history.valid_rel(rel):
+        raise UserError(f'{rel} is not a text file of the project')
+    p = fs_target(rel)
+    editable(rel)
+    if p.is_dir():
+        raise UserError(f'{rel} is a folder now')
+    return p
+
+
+def h_history_restore(b):
+    """Put one file back as it was at a point in the history (the point and the name it had then come from the
+    changes view)."""
+    rel, entry, point = b.get('path'), b.get('entry'), b.get('point', 'after')
+    name = b.get('name') or rel
+    if point not in ('after', 'before') or not isinstance(entry, str):
+        raise UserError('choose a version to restore')
+    with project_lock:
+        h = project_history(b)
+        return restore_file(h, rel, name, entry, point)
+
+
+def restore_file(h, rel, name, entry, point):
+    p = restorable(rel)
+    if not history.valid_rel(name):
+        raise UserError(f'{name} is not a text file of the project')
+    with fs_lock, h.lock:
+        data = h.content(name, entry, point)
+        if data is None:
+            raise UserError(f'{name} did not exist at that point')
+        h.snapshot([rel])
+        have, want = h.head.get(rel), history.sha(data)
+        if not h.matches(rel, have):
+            raise UserError(f'{rel} is not in the history (too large, unreadable or changed), so restoring it would lose it')
+        if have == want:
+            return {'path': rel, 'mtime': p.stat().st_mtime, 'changed': False, 'created': False}
+        apply_restore(h, entry, [(rel, p, have, want)], [rel])
+    return {'path': rel, 'mtime': p.stat().st_mtime, 'changed': True, 'created': have is None}
+
+
+def h_history_restore_project(b):
+    """Put every text file back as it was after an entry: changed files are written, files made since then go to
+    the trash, deleted ones come back. The main document is never deleted, and files the history does not have
+    (too large, unreadable) are left alone."""
+    entry = b.get('entry')
+    if not isinstance(entry, str):
+        raise UserError('choose a version to restore')
+    with project_lock:
+        return restore_project(project_history(b), entry)
+
+
+def restore_project(h, entry):
+    out = {'changed': [], 'created': [], 'deleted': [], 'kept': []}
+    with fs_lock, h.lock:
+        i = h.index(entry)
+        h.snapshot(None)
+        target, main = h.state(i), (ROOT / MAIN).resolve()
+        plan = []
+        for rel in sorted(set(target) | set(h.head)):
+            want, have = target.get(rel), h.head.get(rel)
+            if not h.matches(rel, have):   # too large, unreadable or changed during the scan
+                out['kept'].append(rel)
+                continue
+            if want == have:
+                continue
+            try:
+                p = restorable(rel)
+            except (PermissionError, UserError):
+                out['kept'].append(rel)
+                continue
+            if want is None and p == main:
+                out['kept'].append(rel)
+                continue
+            plan.append((rel, p, have, want))
+            out['deleted' if want is None else 'created' if have is None else 'changed'].append(rel)
+        apply_restore(h, entry, plan, None)
+    return out
+
+
+def apply_restore(h, entry, plan, paths):
+    """Under the file and history locks, check both sides of every change before touching the first file."""
+    when = h.entries[h.index(entry)]['end']
+    for rel, _, have, want in plan:
+        try:
+            if have:
+                h.data(have)   # a log entry alone does not guarantee we can recover the current draft
+            if want:
+                h.data(want)
+        except history.HistoryError as e:
+            raise UserError(f'cannot restore {rel}: {e}') from e
+
+    def undo(rel, p, have, want, trashed):
+        if not h.matches(rel, want):
+            raise UserError(f'{rel} changed during restore and could not be rolled back')
+        if trashed:
+            os.replace(trashed, p)
+        elif have:
+            write_atomic(p, h.data(have))
+        else:
+            p.unlink()
+
+    stamp = time.strftime('%Y%m%d-%H%M%S')
+    with contextlib.ExitStack() as rollback:
+        for rel, p, have, want in plan:
+            # Read one version at a time to keep memory bounded even for large projects.
+            data = h.data(want) if want else None
+            if restorable(rel) != p or not h.matches(rel, have):
+                raise UserError(f'{rel} changed while restoring, please try again')
+            trashed = None
+            if want is None:
+                trashed = project.trash(ROOT, p, stamp)
+            else:
+                write_atomic(p, data)
+            rollback.callback(undo, rel, p, have, want, trashed)
+        h.track(paths, [author()], 'restore', extra={'restored': {'entry': entry, 'time': when}})
+        rollback.pop_all()
+
+
+def h_history_label(b):
+    with project_lock:
+        return {'label': project_history(b).add_label(b.get('entry'), b.get('name'), author())}
+
+
+def h_history_unlabel(b):
+    with project_lock:
+        project_history(b).delete_label(b.get('id'))
+    return {'deleted': True}
 
 
 # ---------- search ----------
@@ -899,10 +1199,14 @@ def h_replace(b):
     if b.get('paths'):
         files = [f for f in files if f in set(b['paths'])]
     regex = bool(b.get('regex'))
+    rx = query_rx(b)
+    record(files, 'outside')
     try:
-        counts = project.replace(ROOT, files, query_rx(b), b.get('replacement', ''), regex)
+        counts = project.replace(ROOT, files, rx, b.get('replacement', ''), regex)
     except UnicodeEncodeError as e:
         raise UserError(f'cannot save: the replacement has characters the file\'s encoding cannot hold ({e.reason})')
+    finally:
+        record(files)
     return {'files': counts, 'replaced': sum(counts.values())}
 
 
@@ -936,11 +1240,14 @@ def h_save(b):
             if ((b.get('mtime') is not None and abs(on_disk - b['mtime']) > 1e-6) or
                     ('version' in b and b['version'] != hashlib.sha256(p.read_bytes()).hexdigest())):
                 raise Conflict({'error': 'changed on disk since you opened it', 'mtime': on_disk})
+        rel = rel_of(p)
+        record([rel], 'outside')   # a change made outside the editor since the last save is kept as such
         p.parent.mkdir(parents=True, exist_ok=True)
         try:
             written = project.write_source(p, b['content'], b.get('encoding', 'utf-8'))
         except UnicodeEncodeError as e:
             raise UserError(f'cannot save as {b.get("encoding")}: {e.reason}. Remove the characters it cannot hold.')
+        record([rel])
         return {'mtime': p.stat().st_mtime, 'version': hashlib.sha256(written).hexdigest()}
 
 
@@ -1155,6 +1462,7 @@ def activate_project(root):
             configure(root, **PROJECT_OPTIONS)
             remember_project(ROOT)
             result = active_project()
+            scan_soon()
     finally:
         compile_lock.release()
     if not NO_INITIAL_COMPILE:
@@ -1247,7 +1555,7 @@ def unpack_project_zip(name, encoded):
     total = 0
     count = 0
     unpacked = 0
-    skipped = {'.git', 'build', 'node_modules', '__pycache__', '.editor-trash'}
+    skipped = {'.git', 'build', 'node_modules', '__pycache__', '.editor-trash', project.HISTORY_DIR}
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             for info in archive.infolist():
@@ -1394,6 +1702,8 @@ GET_ROUTES = {
     '/api/git/log': lambda q: gitapi.log(ROOT),
     '/api/git/show': lambda q: gitapi.show(ROOT, q['rev']),
     '/api/webdav/status': lambda q: webdav.status(ROOT),
+    '/api/history': h_history,
+    '/api/history/changes': h_history_changes,
 }
 POST_ROUTES = {
     '/api/ai/providers': lambda b: ai_manager.save(b),
@@ -1414,24 +1724,34 @@ POST_ROUTES = {
     '/api/fs/delete': fs_delete,
     '/api/fs/upload': fs_upload,
     '/api/changes-pdf': lambda b: changes_pdf(b.get('rev', '')),
+    '/api/history/restore': h_history_restore,
+    '/api/history/restore-project': h_history_restore_project,
+    '/api/history/label': h_history_label,
+    '/api/history/unlabel': h_history_unlabel,
 }
 GIT_OPS = {
     'stage': lambda b: gitapi.stage(ROOT, b.get('paths', []), bool(b.get('all'))),
     'unstage': lambda b: gitapi.unstage(ROOT, b.get('paths', [])),
     'commit': lambda b: gitapi.commit(ROOT, b.get('message', ''), bool(b.get('amend'))),
     'push': lambda b: gitapi.push(ROOT),
-    'pull': lambda b: gitapi.pull(ROOT, b.get('mode', 'ff')),
+    'pull': git_recorded(lambda b: gitapi.pull(ROOT, b.get('mode', 'ff'))),
     'fetch': lambda b: gitapi.fetch(ROOT),
-    'abort': lambda b: gitapi.abort(ROOT),
-    'continue': lambda b: gitapi.resume(ROOT),
-    'sync': lambda b: gitapi.sync(ROOT, b.get('mode', 'ff')),
+    'abort': git_recorded(lambda b: gitapi.abort(ROOT)),
+    'continue': git_recorded(lambda b: gitapi.resume(ROOT)),
+    'sync': git_recorded(lambda b: gitapi.sync(ROOT, b.get('mode', 'ff'))),
     'remote': lambda b: gitapi.set_remote(ROOT, b.get('url', '')),
     'init': lambda b: gitapi.init(ROOT),
 }
 def h_webdav_sync(b):
-    """Sync, and keep compiling the same document when the sync renamed it (a rename that changed only the case)."""
+    """Sync, and keep compiling the same document when the sync renamed it (a rename that changed only the case).
+    What the sync changed here is recorded in the history as coming from the WebDAV folder."""
     global MAIN
-    r = webdav.sync(ROOT, MAIN, b.get('accept') or [])
+    record(None, 'outside')
+    try:
+        with history.of(ROOT).busy():
+            r = webdav.sync(ROOT, MAIN, b.get('accept') or [])
+    finally:
+        record(None, 'webdav')
     for old, new in r['result']['renamed_here']:
         if MAIN == old or MAIN.startswith(old + '/'):
             MAIN = new + MAIN[len(old):]
@@ -1502,7 +1822,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(400, {'error': f'missing parameter {e}'})
         if isinstance(e, webdav.NeedPassword):
             return self.send(400, {'error': str(e), 'needs_password': True})
-        if isinstance(e, (UserError, gitapi.GitError, webdav.DavError, ValueError)):
+        if isinstance(e, (UserError, gitapi.GitError, webdav.DavError, history.HistoryError, ValueError)):
             return self.send(400, {'error': str(e)})
         if isinstance(e, FileNotFoundError):
             return self.send(404, {'error': str(e)})
@@ -1510,7 +1830,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(504, {'error': f'{e.cmd[0]} timed out'})
         return self.send(500, {'error': repr(e)})
 
+    def take_author(self):
+        """The name the page records edits under (URI-encoded, so any name fits in a header)."""
+        request_local.author = history.clean_name(unquote(self.headers.get('X-Author', '')))
+
     def do_GET(self):
+        self.take_author()
         why = self.refused(post=False)
         if why:
             return self.send(403, {'error': why})
@@ -1568,6 +1893,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.fail(e)
 
     def do_POST(self):
+        self.take_author()
         why = self.refused(post=True)
         if why:
             return self.send(403, {'error': why})
@@ -1704,6 +2030,8 @@ def main(argv=None):
                     help='add a shortcut with the editor\'s icon (applications menu, Start menu or ~/Applications, and '
                          'the desktop) that starts the editor and opens it, then exit')
     ap.add_argument('--no-initial-compile', action='store_true')
+    ap.add_argument('--no-history', action='store_true',
+                    help='keep no history of the versions of your files (in .editor-history/ of each project)')
     ap.add_argument('--grammar', action='store_true',
                     help='enable local grammar and spelling checks (installed package or neighboring offline-grammar-checker checkout)')
     ai_flags = ap.add_mutually_exclusive_group()
@@ -1772,7 +2100,8 @@ def main(argv=None):
 
 def run_editor(a):
     """Run the configured editor, optionally inside an extension's lifetime."""
-    global PROJECT_OPTIONS, NO_INITIAL_COMPILE, ALLOWED_HOSTS, ANY_HOST, SHELL_ESCAPE
+    global PROJECT_OPTIONS, NO_INITIAL_COMPILE, ALLOWED_HOSTS, ANY_HOST, SHELL_ESCAPE, HISTORY
+    HISTORY = not a.no_history
     PROJECT_OPTIONS = {'host': a.host, 'engine': a.engine, 'shell_escape': a.shell_escape, 'timeout': a.timeout,
                        'ai_enabled': a.ai, 'ai_config': a.ai_config}
     NO_INITIAL_COMPILE = a.no_initial_compile
@@ -1791,6 +2120,7 @@ def run_editor(a):
             remember_project(ROOT)
         except ValueError as e:
             raise SystemExit(str(e))
+        scan_soon()
     launcher.add_tex_to_path()   # a shortcut's PATH often lacks the TeX distribution
     missing = [t for t in ('latexmk', 'synctex') if shutil.which(t) is None]
     if missing:

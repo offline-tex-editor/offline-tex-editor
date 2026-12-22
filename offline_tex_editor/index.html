@@ -36,6 +36,9 @@
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M10 11v6M14 11v6"/><path d="m6.5 7 .9 12.1a2 2 0 0 0 2 1.9h5.2a2 2 0 0 0 2-1.9L17.5 7M9.5 7V4.5h5V7"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-history" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.3-5.4"/><path d="M4.5 4.5V8H8"/><path d="M12 8v4.3l2.8 1.8"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M12 5.5h.01M12 12h.01M12 18.5h.01" stroke-width="3"/></symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24"><path d="M3.5 12.2V4.5a1 1 0 0 1 1-1h7.7l8.3 8.3a1.5 1.5 0 0 1 0 2.1l-6.6 6.6a1.5 1.5 0 0 1-2.1 0z"/><path d="M8 8h.01" stroke-width="3"/></symbol>
   <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.4-5.5"/><path d="M19.5 3.5v4h-4"/></symbol>
 </defs></svg>
 <header>
@@ -109,6 +112,7 @@
       <button data-tab="outline" role="tab" aria-label="Outline" title="Outline: the sections of the document"><svg class="ic"><use href="#i-outline"/></svg></button>
       <button data-tab="search" role="tab" aria-label="Search" title="Search and replace in all files (Ctrl/Cmd+Shift+F)"><svg class="ic"><use href="#i-search"/></svg></button>
       <button data-tab="git" role="tab" aria-label="Git" title="Git"><svg class="ic"><use href="#i-git"/></svg><span id="gitBadge"></span></button>
+      <button data-tab="history" role="tab" aria-label="History" title="History: every saved version, who changed what, and restore"><svg class="ic"><use href="#i-history"/></svg></button>
       <button data-tab="dav" role="tab" aria-label="WebDAV" title="WebDAV: sync with a folder on a server (Nextcloud, ownCloud, …)"><svg class="ic"><use href="#i-cloud"/></svg><span id="davBadge"></span></button>
       <button data-tab="download" role="tab" aria-label="Download" title="Download PDF, sources, or submission files"><svg class="ic"><use href="#i-download"/></svg></button>
       <button data-tab="review" role="tab" aria-label="Review" title="Review: comments on the text (Ctrl/Cmd+Alt+M to comment on a selection)"><svg class="ic"><use href="#i-comment"/></svg><span id="reviewBadge"></span></button>
@@ -160,6 +164,14 @@
       </div>
       <div id="gitMsgOut"></div>
       <div class="scroll" id="gitScroll"><div id="gitLists"></div><div class="gsec">History</div><div id="gitLog"></div></div>
+    </div>
+    <div id="historyPane" class="pane" role="tabpanel" aria-label="History" hidden>
+      <div class="paneHead"><h2>History</h2>
+        <button class="icon" id="histRefresh" title="Refresh" aria-label="Refresh"><svg class="ic"><use href="#i-refresh"/></svg></button></div>
+      <div class="gitBtns seg" role="tablist" aria-label="Versions"><button id="histAll" class="on" role="tab" aria-selected="true">All history</button><button id="histLabels" role="tab" aria-selected="false">Labels</button></div>
+      <div id="histWho"></div>
+      <div id="histOut" role="status"></div>
+      <div class="scroll" id="histList"></div>
     </div>
     <div id="davPane" class="pane" role="tabpanel" aria-label="WebDAV" hidden>
       <div class="paneHead"><h2>WebDAV</h2></div>
@@ -300,6 +312,17 @@
           <div id="diffHead"><b id="diffTitle"></b><span class="spacer"></span>
             <button id="diffPdf" title="A PDF with the changes made since this commit marked up (latexdiff), as journals ask for with a revision" hidden>PDF of changes since this commit</button><button id="diffOpen">Open file</button><button id="diffClose" title="Esc">Close</button></div>
           <pre id="diffBody"></pre>
+        </div>
+        <div id="historyView" role="region" aria-label="A version from the history" hidden>
+          <div id="hvHead">
+            <div class="hvRow"><b id="hvTitle"></b><button id="hvOpen">Open file</button>
+              <button class="primary" id="hvRestore">Restore this version</button><button id="hvClose" title="Esc">Close</button></div>
+            <div class="hvRow"><select id="hvFile" aria-label="File"></select><span id="hvCount"></span></div>
+          </div>
+          <div id="hvNote" hidden></div>
+          <div id="hvBody"><textarea id="hvText"></textarea>
+            <button id="hvAbove" class="hvMore" hidden></button><button id="hvBelow" class="hvMore" hidden></button></div>
+          <div id="hvTip" role="tooltip" hidden></div>
         </div>
         <div id="preview" hidden>
           <div id="previewHead"><b id="previewTitle"></b><span class="spacer"></span><button id="previewClose" title="Esc">Close</button></div>

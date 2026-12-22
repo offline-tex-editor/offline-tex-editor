@@ -18,6 +18,7 @@ import './tools.js';
 import './downloads.js';
 import './ai.js';
 import './appearance.js';
+import './history.js';
 
 app.project = project;
 
@@ -35,13 +36,14 @@ export function showTab(t) {
   if (t === 'outline') app.refreshOutline();
   if (t === 'review') { app.refreshComments(); app.refreshChanges(); }
   if (t === 'ai') app.aiOpen();
+  if (t === 'history') app.historyOpen();
 }
 document.querySelectorAll('#sideTabs button').forEach(b => { b.onclick = () => showTab(b.dataset.tab); });
 app.showTab = showTab;
 
 // ---------- keeping things fresh ----------
 const afterSave = debounce(() => {
-  app.gitSoon(); app.davSoon(); app.refreshCompletions(); app.refreshMacros();
+  app.gitSoon(); app.davSoon(); app.historySoon(); app.refreshCompletions(); app.refreshMacros();
   if (!$('outlinePane').hidden) app.refreshOutline();
 }, 600);
 app.onSaved = path => { afterSave(); app.reviewSaved(path); };
@@ -61,6 +63,7 @@ document.addEventListener('keydown', e => {
     if (!$('tools').hidden) app.closeTools();
     else if (!$('preview').hidden) app.closePreview();
     else if (!$('diffView').hidden) app.closeDiff();
+    else if (app.isHistoryOpen()) app.closeHistory();
   }
 });
 

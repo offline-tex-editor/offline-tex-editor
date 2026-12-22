@@ -14,7 +14,9 @@ EDITABLE = {'.tex', '.bib', '.sty', '.cls', '.bst', '.md', '.txt', '.csv', '.py'
             '.lbx', '.dtx', '.ins', '.ltx', '.cfg', '.def', '.clo'}
 EDITABLE_NAMES = {'.latexmkrc', 'latexmkrc'}
 ASSETS = {'.png', '.jpg', '.jpeg', '.gif', '.pdf', '.eps', '.svg', '.webp', '.tif', '.tiff', '.bmp'}
-SKIP_DIRS = {'build', '.git', '.venv', 'venv', '__pycache__', 'node_modules', '.editor-trash'}
+# The project's history (history.py): kept out of the file list, WebDAV syncs, exports and git.
+HISTORY_DIR = '.editor-history'
+SKIP_DIRS = {'build', '.git', '.venv', 'venv', '__pycache__', 'node_modules', '.editor-trash', HISTORY_DIR}
 # Review comments (comments.py). The folder is hidden, kept out of the file list, and synced over WebDAV file by file.
 COMMENTS_DIR = '.comments'
 COMMENT_FILE = re.compile(r'\.comments/\d{8}-[0-9a-f]{8}/(?:thread|\d{8}T\d{9}Z-[0-9a-f]{4})\.json')

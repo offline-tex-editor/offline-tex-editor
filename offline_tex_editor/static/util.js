@@ -32,9 +32,18 @@ export const store = {
 // Per-project settings: every project is served from the same origin, so key them by the project root.
 export const pkey = k => `${k}@${project.root}`;
 
-export async function api(url, opts) {
+// Your name, as written in the Review panel (or the History panel): it signs your review comments and the edits
+// recorded in the project's history. Sent with every request; without it the server uses git's user.name.
+// URI-encoded, as a header holds only Latin-1.
+export const author = {
+  get name() { return store.get('reviewName', '').trim(); },
+  set name(value) { store.set('reviewName', value.trim()); },
+};
+
+export async function api(url, opts = {}) {
   try {
-    const r = await fetch(url, opts);
+    const headers = author.name ? { ...opts.headers, 'X-Author': encodeURIComponent(author.name) } : opts.headers;
+    const r = await fetch(url, { ...opts, headers });
     const j = await r.json().catch(() => ({}));
     return { ...j, ok: r.ok, status: r.status };   // the HTTP outcome wins over any "ok" in the reply
   } catch (e) {
@@ -58,9 +67,17 @@ export const dirOf = p => p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '';
 export const baseName = p => p.slice(p.lastIndexOf('/') + 1);
 
 // A button that asks for a second click before doing something destructive (instead of a blocking dialog).
+export function cancelConfirm(button) {
+  if (!button.dataset.armed) return;
+  clearTimeout(Number(button.dataset.armed));
+  delete button.dataset.armed;
+  button.textContent = button.dataset.label;
+  button.classList.remove('danger');
+}
+
 export function confirmClick(button, question, action, ms = 4000) {
-  if (button.dataset.armed) { delete button.dataset.armed; button.textContent = button.dataset.label; button.classList.remove('danger'); action(); return; }
-  button.dataset.label = button.textContent; button.dataset.armed = '1';
+  if (button.dataset.armed) { cancelConfirm(button); action(); return; }
+  button.dataset.label = button.textContent;
   button.textContent = question; button.classList.add('danger');
-  setTimeout(() => { if (button.dataset.armed) { delete button.dataset.armed; button.textContent = button.dataset.label; button.classList.remove('danger'); } }, ms);
+  button.dataset.armed = String(setTimeout(() => cancelConfirm(button), ms));
 }

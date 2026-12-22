@@ -79,7 +79,7 @@ function revealChanges() {
   if (app.docOf(p.path) !== p.doc) { message('The original file was closed. Generate a new suggestion.'); return; }
   app.openFile(p.path).then(() => {
     if (proposal !== p || app.cm.getDoc() !== p.doc) return;
-    app.closeDiff(); app.closePreview(); app.showEditor?.(); refreshReview(); app.cm.refresh();
+    app.closeDiff(); app.closePreview(); app.closeHistory?.(); app.showEditor?.(); refreshReview(); app.cm.refresh();
     app.cm.scrollIntoView(p.from, 80);
   });
 }
@@ -284,7 +284,7 @@ async function fixDiagnostic(diagnostic, severity = 'error') {
     if (busy) return;
     if (local && state.current !== diagnostic.file) { message('The active file changed. Click Fix with AI again.'); return; }
     if (!app.docOf(state.current)) { message('Open a source file to request a fix for this diagnostic.'); return; }
-    app.closeDiff(); app.closePreview(); app.showEditor?.();
+    app.closeDiff(); app.closePreview(); app.closeHistory?.(); app.showEditor?.();
     $('aiAction').value = 'fix';
     // Fix the whole document rather than a selection left over from an earlier edit.
     app.cm.setCursor(local ? { line: Math.max(0, (diagnostic.line || 1) - 1), ch: 0 } : app.cm.getCursor());

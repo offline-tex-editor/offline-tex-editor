@@ -453,6 +453,71 @@ header :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .appearanceControl { display: inline-flex; align-items: center; gap: 4px; }
 
+/* history: the list of versions, and a version with its changes over the editor. --h is a person's hue */
+#histWho { font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+#histWho .field { display: flex; flex-direction: column; gap: 3px; width: 100%; }
+#histWho input { width: 100%; }
+#histWho .note { margin: 0; }
+#histOut:empty { display: none; }
+#histOut { font-size: 12px; } #histOut.err { color: var(--err); }
+.histEmpty { padding: 4px 10px; font-size: 12px; color: var(--muted); }
+.hday { position: sticky; top: 0; z-index: 1; padding: 8px 12px 4px; background: var(--panel); color: var(--muted);
+        font-size: 12px; font-weight: 600; }
+.he { margin: 0 6px 3px; padding: 6px 6px 7px 9px; border-radius: 7px; border-left: 3px solid transparent;
+      cursor: pointer; font-size: 12.5px; }
+.he:hover { background: var(--bg); }
+.he.in { background: color-mix(in srgb, var(--sel) 60%, transparent); }
+.he.on { background: var(--sel); border-left-color: var(--accent); }
+.he:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.heTop { display: flex; align-items: center; gap: 6px; font-weight: 650; min-height: 22px; }
+.heTime { flex: 1; font-variant-numeric: tabular-nums; }
+.heMenu { width: 24px; height: 22px; padding: 0; border: 0; background: none; color: var(--muted); display: grid; place-items: center; }
+.heMenu:hover { color: var(--ink); background: var(--panel); }
+.heMenu .ic { width: 16px; height: 16px; }
+.heWhat { color: var(--ink); overflow-wrap: anywhere; }
+.heWhat .path, .heNote { font-size: 12px; }
+.heWhat .path { font-family: ui-monospace, Menlo, Consolas, monospace; }
+.heOp.many .path { display: block; }   /* a file per line when there are several */
+.heAll { font-size: 12px; }
+.heNote { color: var(--muted); font-style: italic; }
+.heWho { display: flex; flex-wrap: wrap; gap: 1px 10px; margin-top: 3px; font-size: 12px; color: var(--muted); }
+.who { display: inline-flex; align-items: center; gap: 5px; }
+.who::before { content: ""; width: 8px; height: 8px; border-radius: 2px; flex: none; background: hsl(var(--h, 0) 60% 45%); }
+.who.anon::before, .who:not([style*="--h"])::before { background: var(--muted); }
+.heLabels { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+.hlabel { display: inline-flex; align-items: center; gap: 3px; padding: 0 2px 0 6px; border-radius: 10px; font-size: 11.5px;
+          background: color-mix(in srgb, var(--accent) 14%, var(--panel)); color: var(--ink);
+          border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line)); }
+.hlabel .ic { width: 12px; height: 12px; color: var(--accent); }
+.hlabel button.link { padding: 0 4px; line-height: 1.2; }
+.histMore { margin: 8px 12px; }
+.histMenu { position: fixed; z-index: 60; display: flex; flex-direction: column; gap: 2px; min-width: 210px; padding: 4px;
+            background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); }
+.histMenu > button { text-align: left; border: 0; background: none; padding: 6px 10px; }
+.histMenu > button:hover, .histMenu > button:focus-visible { background: var(--sel); }
+.histMenu > button.danger { background: var(--err); color: #fff; }
+.histMenu input { width: 100%; margin-bottom: 6px; }
+#historyView { position: absolute; inset: 0; background: var(--panel); display: flex; flex-direction: column; z-index: 5; }
+#hvHead { display: flex; flex-direction: column; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+.hvRow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; min-height: 28px; }
+#hvTitle { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#hvFile { max-width: min(360px, 60%); }
+#hvCount { color: var(--muted); font-size: 12.5px; }
+#hvNote { padding: 6px 10px; background: color-mix(in srgb, var(--err) 10%, var(--panel)); border-bottom: 1px solid var(--line); font-size: 12.5px; }
+#hvBody { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#hvBody .CodeMirror { flex: 1; min-height: 0; }
+#hvBody .CodeMirror-cursors { display: none; }
+.hx-add { background: hsl(var(--h, 0) 72% 50% / .24); border-radius: 2px; }
+.hx-del { text-decoration: line-through; text-decoration-thickness: 1.5px; background: hsl(var(--h, 0) 72% 50% / .09);
+          color: color-mix(in srgb, hsl(var(--h, 0) 70% 45%) 70%, var(--ink)); }
+.hx-add.hx-anon { background: color-mix(in srgb, var(--muted) 24%, transparent); }
+.hx-del.hx-anon { background: color-mix(in srgb, var(--muted) 10%, transparent); color: var(--muted); }
+.hvMore { position: absolute; left: 50%; translate: -50% 0; z-index: 6; padding: 5px 14px; border-radius: 16px;
+          box-shadow: var(--shadow); font-weight: 600; }
+#hvAbove { top: 10px; } #hvBelow { bottom: 14px; }
+#hvTip { position: absolute; z-index: 7; max-width: min(460px, 90%); padding: 5px 9px; border-radius: 6px; pointer-events: none;
+         font-size: 12px; color: #fff; background: hsl(var(--h, 0) 45% 28%); box-shadow: var(--shadow); }
+#hvTip.anon { background: #4b5563; }
 /* Review comments: underlined commented text, and the Review panel */
 .cm-review { background: color-mix(in srgb, var(--warn) 14%, transparent);
              border-bottom: 2px solid color-mix(in srgb, var(--warn) 75%, transparent); }
