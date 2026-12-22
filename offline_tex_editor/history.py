@@ -388,10 +388,21 @@ class History:
         self._stats[rel] = (st.st_size, st.st_mtime_ns, h)
         return h, data, st.st_mtime
 
+    def snapshot(self, paths):
+        """Before restoring, record even edits made with the same size and timestamp as a cached version."""
+        with self.lock:
+            if paths is None:
+                self._stats.clear()
+            else:
+                for rel in paths:
+                    self._stats.pop(rel, None)
+            self.track(paths, [], 'outside')
+
     def matches(self, rel, h):
         """Whether the file is exactly version h now (h None: it is not there). False for a file the history cannot
         keep."""
         with self.lock:
+            self._stats.pop(rel, None)   # a destructive operation must check the bytes on disk
             now_ = self._read(rel)
             return now_ is not None and now_[0] == h
 

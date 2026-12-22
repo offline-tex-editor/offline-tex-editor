@@ -67,9 +67,17 @@ export const dirOf = p => p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '';
 export const baseName = p => p.slice(p.lastIndexOf('/') + 1);
 
 // A button that asks for a second click before doing something destructive (instead of a blocking dialog).
+export function cancelConfirm(button) {
+  if (!button.dataset.armed) return;
+  clearTimeout(Number(button.dataset.armed));
+  delete button.dataset.armed;
+  button.textContent = button.dataset.label;
+  button.classList.remove('danger');
+}
+
 export function confirmClick(button, question, action, ms = 4000) {
-  if (button.dataset.armed) { delete button.dataset.armed; button.textContent = button.dataset.label; button.classList.remove('danger'); action(); return; }
-  button.dataset.label = button.textContent; button.dataset.armed = '1';
+  if (button.dataset.armed) { cancelConfirm(button); action(); return; }
+  button.dataset.label = button.textContent;
   button.textContent = question; button.classList.add('danger');
-  setTimeout(() => { if (button.dataset.armed) { delete button.dataset.armed; button.textContent = button.dataset.label; button.classList.remove('danger'); } }, ms);
+  button.dataset.armed = String(setTimeout(() => cancelConfirm(button), ms));
 }

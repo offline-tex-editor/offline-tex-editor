@@ -30,6 +30,7 @@ import stat
 import subprocess
 import sys
 import tarfile
+import tempfile
 import threading
 import time
 import webbrowser
@@ -1030,11 +1031,16 @@ def h_history_changes(q):
 
 def write_atomic(p, data):
     p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(f'.{p.name}.editor-restore')
-    tmp.write_bytes(data)
-    if p.exists():
-        shutil.copymode(p, tmp)
-    os.replace(tmp, p)
+    f = tempfile.NamedTemporaryFile(dir=p.parent, delete=False)
+    tmp = Path(f.name)
+    try:
+        with f:
+            f.write(data)
+        if p.exists():
+            shutil.copymode(p, tmp)
+        os.replace(tmp, p)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def restorable(rel):
@@ -1068,18 +1074,14 @@ def restore_file(h, rel, name, entry, point):
         data = h.content(name, entry, point)
         if data is None:
             raise UserError(f'{name} did not exist at that point')
-        h.track([rel], [], 'outside')   # first keep what is there now (unlike record(), this fails loudly)
-        existed = p.exists()
-        if existed and not h.matches(rel, h.head.get(rel)):
-            raise UserError(f'{rel} is not in the history (too large, or unreadable), so restoring it would lose it')
-        if existed and h.head.get(rel) == history.sha(data):
+        h.snapshot([rel])
+        have, want = h.head.get(rel), history.sha(data)
+        if not h.matches(rel, have):
+            raise UserError(f'{rel} is not in the history (too large, unreadable or changed), so restoring it would lose it')
+        if have == want:
             return {'path': rel, 'mtime': p.stat().st_mtime, 'changed': False, 'created': False}
-        try:
-            write_atomic(p, data)
-        finally:
-            when = h.entries[h.index(entry)]['end']
-            h.track([rel], [author()], 'restore', extra={'restored': {'entry': entry, 'time': when}})
-    return {'path': rel, 'mtime': p.stat().st_mtime, 'changed': True, 'created': not existed}
+        apply_restore(h, entry, [(rel, p, have, want)], [rel])
+    return {'path': rel, 'mtime': p.stat().st_mtime, 'changed': True, 'created': have is None}
 
 
 def h_history_restore_project(b):
@@ -1095,37 +1097,69 @@ def h_history_restore_project(b):
 
 def restore_project(h, entry):
     out = {'changed': [], 'created': [], 'deleted': [], 'kept': []}
-    stamp = time.strftime('%Y%m%d-%H%M%S')
     with fs_lock, h.lock:
         i = h.index(entry)
-        h.track(None, [], 'outside')   # first keep what is there now (unlike record(), this fails loudly)
-        target, current, when = h.state(i), dict(h.head), h.entries[i]['end']
-        main = (ROOT / MAIN).resolve()
-        try:
-            for rel in sorted(set(target) | set(current)):
-                want, have = target.get(rel), current.get(rel)
-                if want == have:
-                    if not h.matches(rel, have):   # the same in the history, but not on disk (too large now)
-                        out['kept'].append(rel)
-                    continue
-                try:
-                    p = restorable(rel)
-                except (PermissionError, UserError):
-                    out['kept'].append(rel)
-                    continue
-                if not h.matches(rel, have):   # not what the history has (too large, changed just now): keep it
-                    out['kept'].append(rel)
-                elif want is None and p.resolve() == main:
-                    out['kept'].append(rel)
-                elif want is None:
-                    project.trash(ROOT, p, stamp)
-                    out['deleted'].append(rel)
-                else:
-                    write_atomic(p, h.data(want))
-                    out['created' if have is None else 'changed'].append(rel)
-        finally:
-            h.track(None, [author()], 'restore', extra={'restored': {'entry': entry, 'time': when}})
+        h.snapshot(None)
+        target, main = h.state(i), (ROOT / MAIN).resolve()
+        plan = []
+        for rel in sorted(set(target) | set(h.head)):
+            want, have = target.get(rel), h.head.get(rel)
+            if not h.matches(rel, have):   # too large, unreadable or changed during the scan
+                out['kept'].append(rel)
+                continue
+            if want == have:
+                continue
+            try:
+                p = restorable(rel)
+            except (PermissionError, UserError):
+                out['kept'].append(rel)
+                continue
+            if want is None and p == main:
+                out['kept'].append(rel)
+                continue
+            plan.append((rel, p, have, want))
+            out['deleted' if want is None else 'created' if have is None else 'changed'].append(rel)
+        apply_restore(h, entry, plan, None)
     return out
+
+
+def apply_restore(h, entry, plan, paths):
+    """Under the file and history locks, check both sides of every change before touching the first file."""
+    when = h.entries[h.index(entry)]['end']
+    for rel, _, have, want in plan:
+        try:
+            if have:
+                h.data(have)   # a log entry alone does not guarantee we can recover the current draft
+            if want:
+                h.data(want)
+        except history.HistoryError as e:
+            raise UserError(f'cannot restore {rel}: {e}') from e
+
+    def undo(rel, p, have, want, trashed):
+        if not h.matches(rel, want):
+            raise UserError(f'{rel} changed during restore and could not be rolled back')
+        if trashed:
+            os.replace(trashed, p)
+        elif have:
+            write_atomic(p, h.data(have))
+        else:
+            p.unlink()
+
+    stamp = time.strftime('%Y%m%d-%H%M%S')
+    with contextlib.ExitStack() as rollback:
+        for rel, p, have, want in plan:
+            # Read one version at a time to keep memory bounded even for large projects.
+            data = h.data(want) if want else None
+            if restorable(rel) != p or not h.matches(rel, have):
+                raise UserError(f'{rel} changed while restoring, please try again')
+            trashed = None
+            if want is None:
+                trashed = project.trash(ROOT, p, stamp)
+            else:
+                write_atomic(p, data)
+            rollback.callback(undo, rel, p, have, want, trashed)
+        h.track(paths, [author()], 'restore', extra={'restored': {'entry': entry, 'time': when}})
+        rollback.pop_all()
 
 
 def h_history_label(b):

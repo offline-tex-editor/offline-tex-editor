@@ -3,7 +3,7 @@
 // and when, restore a file or the whole project, and label versions.
 // An entry of the list is a group of saves (the server's `id` is its first save, `last` its newest one). What is shown
 // and restored is pinned to the saves it had when it was clicked, so a save made meanwhile never changes it.
-import { $, el, icon, app, state, project, author, api, post, setStatus, confirmClick, debounce } from './util.js';
+import { $, el, icon, app, state, project, author, api, post, setStatus, cancelConfirm, confirmClick, debounce } from './util.js';
 import { hueOf, dayLabel, timeLabel, fullTime, shortTime, sameDay, viewTitle, names, sourceLabel, describe, tipText, layout } from './historyfmt.js';
 import { modeFor } from './editor.js';
 
@@ -12,7 +12,7 @@ let elsewhere = false, off = false;   // the page shows another project than the
 let sel = null;       // { anchor, from, to }: entry ids, from the older to the newer; revs: the saves they had then
 const opened = new Set();   // entries whose whole list of files is shown
 let view = null;      // the changes shown: the server's reply, plus its layout
-let cm = null, menu = null, loadSeq = 0;
+let cm = null, menu = null, loadSeq = 0, previewSeq = 0;
 
 const isOpen = () => !$('historyView').hidden;
 const paneShown = () => !$('historyPane').hidden;
@@ -204,11 +204,15 @@ function editorFor() {
 // Show the changes of the selected entries in one file (by default the one being edited, else the first one).
 async function show(path) {
   if (!sel) return;
+  // The button is reused across versions and files. A confirmation belongs only to the visible preview.
+  const seq = ++previewSeq;
+  cancelConfirm($('hvRestore'));
+  $('hvRestore').hidden = true;
   const shown = sel, { from, to } = sel.revs, want = path || view?.path || state.current;
   const q = p => get('/api/history/changes', { from, to, ...(p ? { path: p } : {}) });
   let r = await q(want);
   if (r.ok && !r.path && want) r = await q(null);   // that file did not change here: show the first one that did
-  if (sel !== shown || refused(r)) return;
+  if (seq !== previewSeq || sel !== shown || refused(r)) return;
   if (!r.ok) return setStatus('cannot show that version: ' + r.error, 'err');
   view = { ...r, from, to, ...layout(r.runs) };
   open();
@@ -251,6 +255,8 @@ function open() {
 }
 
 export function closeHistory() {
+  ++previewSeq;
+  cancelConfirm($('hvRestore'));
   if (!isOpen()) return;
   $('historyView').hidden = true; tip(null); view = null;
   app.cm.refresh();

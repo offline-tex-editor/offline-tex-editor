@@ -629,6 +629,76 @@ class HistoryApi(HistoryServerCase):
         self.assertTrue((self.root / 'thesis.tex').exists())
         self.assertEqual((self.root / 'big.tex').stat().st_size, history.MAX_FILE + 1)
 
+    def test_restore_checks_the_backup_of_the_current_draft(self):
+        start = self.entries()[0]['last']
+        self.save('main.tex', 'Latest draft')
+        h = history.of(self.root)
+        obj = h._object(h.head['main.tex'])
+        for route in ('restore', 'restore-project'):
+            for damage in ('missing', 'damaged'):
+                with self.subTest(route=route, damage=damage):
+                    if damage == 'missing':
+                        obj.unlink()
+                    else:
+                        obj.write_bytes(zlib.compress(b'Wrong content'))
+                    code, r, _ = self.hpost('/api/history/' + route, {'path': 'main.tex', 'entry': start})
+                    self.assertEqual(code, 400, r)
+                    self.assertIn(damage, r['error'])
+                    self.assertEqual((self.root / 'main.tex').read_bytes(), b'Latest draft')
+
+    def test_restore_keeps_an_external_edit_with_unchanged_size_and_timestamp(self):
+        start = self.entries()[0]['last']
+        p = self.root / 'main.tex'
+        for route in ('restore', 'restore-project'):
+            with self.subTest(route=route):
+                stamp = time.time_ns() - 10_000_000_000
+                for draft in (b'Version B', b'Version C'):
+                    p.write_bytes(draft)
+                    os.utime(p, ns=(stamp, stamp))
+                    if draft == b'Version B':
+                        self.entries()   # cache B under the same size and timestamp C will have
+                code, r, _ = self.hpost('/api/history/' + route, {'path': 'main.tex', 'entry': start})
+                self.assertEqual(code, 200, r)
+                self.assertEqual(p.read_text(), self.files['main.tex'])
+                h = history.of(self.root)
+                self.assertEqual(h.content('main.tex', h.entries[-1]['id'], 'before'), b'Version C')
+
+    def test_restore_checks_all_targets_before_changing_any_files(self):
+        start = self.entries()[0]['last']
+        h = history.of(self.root)
+        intro = h._object(h.head['sec/intro.tex'])
+        self.save('main.tex', 'New main')
+        self.save('sec/intro.tex', 'New intro')
+        write(self.root, {'extra.tex': 'Keep me'})
+        intro.unlink()
+        code, r, _ = self.hpost('/api/history/restore-project', {'entry': start})
+        self.assertEqual(code, 400, r)
+        self.assertIn('sec/intro.tex', r['error'])
+        self.assertEqual((self.root / 'extra.tex').read_text(), 'Keep me')
+        self.assertEqual((self.root / 'main.tex').read_text(), 'New main')
+        self.assertEqual((self.root / 'sec/intro.tex').read_text(), 'New intro')
+
+    def test_restore_rolls_back_creates_deletes_and_edits_on_write_failure(self):
+        write(self.root, {'a.tex': 'Original'})
+        start = self.entries()[0]['last']
+        (self.root / 'a.tex').unlink()
+        write(self.root, {'extra.tex': 'Keep me', 'main.tex': 'New main', 'sec/intro.tex': 'New intro'})
+        original = server.write_atomic
+
+        def fail_last(p, data):
+            if p.name == 'intro.tex':
+                raise PermissionError('write failed')
+            original(p, data)
+
+        with patch.object(server, 'write_atomic', fail_last):
+            code, r, _ = self.hpost('/api/history/restore-project', {'entry': start})
+        self.assertEqual(code, 403, r)
+        self.assertFalse((self.root / 'a.tex').exists())
+        self.assertEqual((self.root / 'extra.tex').read_text(), 'Keep me')
+        self.assertEqual((self.root / 'main.tex').read_text(), 'New main')
+        self.assertEqual((self.root / 'sec/intro.tex').read_text(), 'New intro')
+        self.assertNotEqual(self.entries()[0]['source'], 'restore')
+
     def test_labels_and_bad_requests(self):
         self.save('main.tex', 'One.\n')
         one = self.entries()[0]['id']

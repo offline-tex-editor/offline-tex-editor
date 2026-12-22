@@ -140,10 +140,17 @@ const { chromium } = require('playwright');
     await page.locator('#hvBody .hx-add', { hasText: 'vulnerability detection' }).hover();
     await wait(() => /^Added by Alan Turing/.test(document.querySelector('#hvTip').textContent));
     await shot('03-more-changes-above.png');
+    // The confirmation belongs to this preview. Switching file or version requires two fresh clicks.
+    const armRestore = async () => {
+      await page.locator('#hvRestore').click();
+      assert.equal(await page.locator('#hvRestore').textContent(), 'Restore? Click again');
+    };
+    await armRestore();
     // The other file changed in that range.
     await page.locator('#hvFile').selectOption('sections/intro.tex');
     await wait(() => document.querySelector('#hvCount').textContent === '1 change in sections/intro.tex');
 
+    await armRestore();
     // The outside change has no person: grey, and said so.
     await entries().nth(0).click();   // (the count reads as it did for the range: wait for the view to change)
     await wait(() => !/–/.test(document.querySelector('#hvTitle').textContent) && document.querySelectorAll('#hvBody .hx-add.hx-anon').length);
@@ -151,6 +158,13 @@ const { chromium } = require('playwright');
     assert.equal(await page.locator('#hvBody .hx-add.hx-anon').count(), 1);
     await page.locator('#hvBody .hx-add').first().hover();
     await wait(() => /^Added outside the editor on /.test(document.querySelector('#hvTip').textContent));
+
+    await armRestore();
+    await page.locator('#hvClose').click();
+    await entries().nth(0).click();
+    await wait(() => !document.querySelector('#historyView').hidden);
+    await armRestore();
+    await page.locator('#hvClose').click();
 
     // Labels: add one from the ⋮ menu, see it in the Labels list, delete it again.
     await entries().nth(1).locator('.heMenu').click();
