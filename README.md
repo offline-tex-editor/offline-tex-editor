@@ -473,7 +473,7 @@ TeX installation, so reports are welcome.
 | `--no-ai` | | disable AI assistance and provider configuration |
 | `--ai-config FILE` | user configuration directory | file for saved AI connections |
 | `--mcp` | | let an AI agent work on the project open in your running editor; see [AI agents (MCP)](#ai-agents-mcp) |
-| `--read-only` | off | with `--mcp`: no editing or creating source files |
+| `--no-source-edits` | off | with `--mcp`: no editing or creating source files (compiling and comments still work) |
 | `--webdav URL` | | get the project from this WebDAV folder first (or send it there), and stay connected to it |
 | `--webdav-user NAME` | | user name for `--webdav`; the password is asked for, unless it is in `~/.netrc` |
 | `--version` | | print the version |
@@ -677,7 +677,7 @@ project folder (`--root .`).
 | `read_file` | a source file with line numbers, in parts when it is long |
 | `search` | find text, or a regular expression, in all source files |
 | `labels` | `\label` keys and bibliography entries, with where they are |
-| `edit_file` | replace exact text in a source file and save it |
+| `edit_file` | replace exact text in a source file it has read, and save it |
 | `create_file` | start a new source file |
 | `compile` | compile as the **Compile** button does; errors and warnings with file, line and a hint |
 | `check_submission` | the **Before you submit** check of the Download panel (all but the page count) |
@@ -686,14 +686,16 @@ project folder (`--root .`).
 
 The open editor shows the agent's work as it happens: files it saves reload (a file with unsaved typing gets the usual
 **changed on disk** banner instead), its compiles show their PDF, and its review comments are in the Review panel the
-next time it opens, signed with the name of its program and `(AI)`, for example `Claude Code (AI)`. An edit is
-refused, with nothing saved, when the file changed after the agent read it.
+next time it opens. Its comments, edits and new files are credited to its program with `(AI)`, for example
+`Claude Code (AI)`, in the Review panel and in History. An edit is refused, with nothing saved, when the agent has not
+read the file or the file changed after it read it, and every tool works on the project it started on: if you open
+another project meanwhile, it changes nothing and tells the agent so.
 
 The agent works only on the project's source files, as the page does: nothing outside the project folder or in
 `.git/`. It has no tools to commit, push, sync over WebDAV, delete or rename. So that text it writes never runs as a
 program, it may not write `latexmkrc` or `.latexmkrc` (latexmk runs them as Perl) and may not compile while shell
-escape is on. `--read-only` leaves out `edit_file` and `create_file`, for an agent that should only compile, check and
-comment. The agent's program asks you before tool calls unless you allow them, and what it sends to its model
+escape is on. `--no-source-edits` leaves out `edit_file` and `create_file`, for an agent that should only compile,
+check, comment and resolve threads. The agent's program asks you before tool calls unless you allow them, and what it sends to its model
 provider is up to that program.
 
 ## View options

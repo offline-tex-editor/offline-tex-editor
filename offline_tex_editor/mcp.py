@@ -4,20 +4,20 @@ The agent's program (Claude Code, Codex, Cursor, VS Code, LM Studio, ...) starts
 MCP with it on stdin and stdout: JSON-RPC 2.0 messages, one per line. Every tool goes through the running editor's own
 HTTP API, as the page does. So the agent gets the same checks on paths and saves, compiles one at a time with the
 page, and the open page shows its edits and PDFs as they come. The tools read, search, edit and create sources,
-compile, run the submission check, and read and write review comments, signed with the agent's name. Nothing here
-commits, pushes, syncs, deletes or runs other programs.
+compile, run the submission check, and read and write review comments. Edits, new files and comments are credited to
+the agent's program, in History too. Nothing here commits, pushes, syncs, deletes or runs other programs.
 """
-import hashlib
 import http.client
 import json
 import os
+import posixpath
 import queue
 import sys
 import threading
 import time
 import traceback
 from pathlib import Path
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 
 from . import __version__, launcher
 
@@ -31,6 +31,8 @@ COMPILE_WAIT = 3600      # seconds; the editor itself stops a compile after its 
 RUNS_CODE = {'latexmkrc', '.latexmkrc'}   # latexmk runs these files as Perl whenever it compiles
 NOT_RUNNING = ('The Offline TeX Editor is not running. Ask the user to start it (from its shortcut, or with '
                '`offline-tex-editor --root <project folder>`) and to open the project in it.')
+SWITCHED = ('The editor opened another project while this tool ran, so nothing was changed. Call project_info to '
+            'see which project is open now.')
 INSTRUCTIONS = (
     "These tools work on the LaTeX project open in the Offline TeX Editor on the user's computer, through the editor "
     'itself: the user sees your edits, compiles and comments there as you make them, and may be typing at the same '
@@ -58,6 +60,7 @@ class Editor:
     def __init__(self, host='127.0.0.1', port=None, root=None):
         self.host, self.port = host, port
         self.root = None if root is None else Path(root).resolve()
+        self.author = agent_name(None)   # who History and comments credit: the agent's program, set at initialize
 
     def address(self):
         if self.port:
@@ -72,8 +75,10 @@ class Editor:
         host, port = self.address()
         conn = http.client.HTTPConnection(host, port, timeout=timeout)   # http.client never goes through a proxy
         try:
-            conn.request(method, path, None if body is None else json.dumps(body),
-                         {} if body is None else {'Content-Type': 'application/json'})
+            headers = {'X-Author': quote(self.author, safe='')}   # URI-encoded, as the page sends it
+            if body is not None:
+                headers['Content-Type'] = 'application/json'
+            conn.request(method, path, None if body is None else json.dumps(body), headers)
             res = conn.getresponse()
             raw = res.read()
         except ConnectionRefusedError:
@@ -88,8 +93,11 @@ class Editor:
             data = json.loads(raw)
         except ValueError:
             raise ToolError(f'the editor answered {path} with something other than JSON') from None
+        data = data if isinstance(data, dict) else {}
+        if res.status == 409 and data.get('reload'):   # the editor checked the project under its lock: another is open
+            raise ToolError(SWITCHED)
         if res.status != 200:
-            raise EditorError(res.status, data if isinstance(data, dict) else {})
+            raise EditorError(res.status, data)
         return data
 
     def get(self, endpoint, **query):
@@ -138,6 +146,21 @@ def listed(items, noun):
     return [f'... and {more} more {noun}'] if more > 0 else []
 
 
+def still(s, root):
+    """Refuse an answer read from another project: the user can open another one while a tool runs."""
+    if s.editor.get('/api/project/status').get('root') != root:
+        raise ToolError(SWITCHED)
+
+
+def seen_key(root, path):
+    return root, posixpath.normpath(path.replace('\\', '/'))
+
+
+def read(s, root, path):
+    """The file as the editor has it, from the project the tool started on (the editor checks it under its lock)."""
+    return s.editor.get('/api/file', path=path, root=root)
+
+
 def project_info(s):
     p = s.editor.project()
     files = s.editor.get('/api/files')
@@ -153,8 +176,11 @@ def project_info(s):
         out.append('Not compiled since the editor started.')
     try:
         outline = s.editor.get('/api/outline')['entries']
-    except ToolError:   # an outline is a convenience: a main file that cannot be read still leaves the rest
+    except EditorError:   # an outline is a convenience: a main file that cannot be read still leaves the rest
         outline = []
+    if files.get('root') != p['root']:
+        raise ToolError(SWITCHED)
+    still(s, p['root'])
     if outline:
         top = min(e['level'] for e in outline)
         out += ['', 'Outline (from the main file):']
@@ -168,8 +194,9 @@ def project_info(s):
 
 
 def read_file(s, path, start_line=1, end_line=None):
-    s.editor.project()
-    d = s.editor.get('/api/file', path=path)
+    root = s.editor.project()['root']
+    d = read(s, root, path)
+    s.seen[seen_key(root, path)] = d['version']   # edit_file changes only what the agent has seen
     lines = lf(d['content']).split('\n')
     if lines[-1] == '':
         lines.pop()
@@ -201,23 +228,29 @@ def writable(path):
                         'so the agent may not write it. Ask the user to change it in the editor.')
 
 
-def save(s, root, path, content, version, encoding):
+def save(s, root, path, content, **how):
+    """Save under the editor's locks, in the project the tool started on; returns the new version."""
     try:
-        s.editor.post('/api/file', {'root': root, 'path': path, 'content': content, 'version': version,
-                                    'encoding': encoding})
+        r = s.editor.post('/api/file', dict(how, root=root, path=path, content=content))
     except EditorError as e:
         if e.status != 409:
             raise
-        if e.data.get('reload'):
-            raise ToolError('The editor has opened another project in the meantime; nothing was saved.') from None
-        raise ToolError(f'{path} changed while you were editing it (the user may be typing in it); nothing was '
-                        'saved. Read it again and redo the edit.') from None
+        raise ToolError(f'{path} changed since you read it (the user may be typing in it); nothing was saved. Read '
+                        'it again with read_file and redo the edit.') from None
+    s.seen[seen_key(root, path)] = r['version']   # the agent knows what it wrote: it can edit on without rereading
+    return r['version']
 
 
 def edit_file(s, path, old_text, new_text, replace_all=False):
     writable(path)
-    s.editor.project()
-    d = s.editor.get('/api/file', path=path)
+    root = s.editor.project()['root']
+    seen = s.seen.get(seen_key(root, path))
+    if seen is None:
+        raise ToolError(f'Read {path} with read_file before editing it.')
+    d = read(s, root, path)
+    if d['version'] != seen:   # saved by someone else since the agent read it: the agent's picture of it is old
+        raise ToolError(f'{path} changed since you read it (the user may be typing in it); nothing was saved. Read '
+                        'it again with read_file and redo the edit.')
     text = d['content']
     old, new = lf(old_text), lf(new_text)
     if d.get('eol') == '\r\n':   # the editor keeps a file's line endings; agents write \n
@@ -229,14 +262,15 @@ def edit_file(s, path, old_text, new_text, replace_all=False):
         raise ToolError('old_text and new_text are the same')
     found = places(text, old)
     if not found:
-        raise ToolError(f'old_text is not in {path}. Read the file again (it may have changed) and copy the text '
-                        'exactly, without the line numbers.')
+        raise ToolError(f'old_text is not in {path}. Copy the text exactly as read_file showed it, without the line '
+                        'numbers.')
     if len(found) > 1 and not replace_all:
         at = ', '.join(str(line_of(text, i)) for i in found[:10])
         raise ToolError(f'old_text is in {path} {len(found)} times (lines {at}). Include more of the text around it '
                         'to pick one, or set replace_all to change every one.')
     count = text.count(old) if replace_all else 1
-    save(s, d['root'], path, text.replace(old, new, -1 if replace_all else 1), d['version'], d['encoding'])
+    # The version the agent read: the editor refuses the save if the file changed even after the read above.
+    save(s, root, path, text.replace(old, new, -1 if replace_all else 1), version=seen, encoding=d['encoding'])
     first = line_of(text, found[0])
     where = f'line {first}' if count == 1 else f'{count} places, the first at line {first}'
     return f'Saved {path}: replaced the text at {where}. Compile to check it.'
@@ -245,18 +279,19 @@ def edit_file(s, path, old_text, new_text, replace_all=False):
 def create_file(s, path, content):
     writable(path)
     root = s.editor.project()['root']
-    s.editor.post('/api/fs/new', {'path': path})   # refuses a file that exists, and names that are not sources
     content = lf(content)
     if content and not content.endswith('\n'):
         content += '\n'
-    save(s, root, path, content, hashlib.sha256(b'').hexdigest(), 'utf-8')
+    # One request: the editor checks the project, refuses a file that exists and writes it under the same locks.
+    save(s, root, path, content, create=True, encoding='utf-8')
     return (f'Created {path}. If it is part of the document, \\input or \\include it from the main file (or the '
             'file that should hold it).')
 
 
 def search(s, query, regex=False, case_sensitive=False, whole_word=False):
-    s.editor.project()
+    root = s.editor.project()['root']
     r = s.editor.get('/api/search', q=query, regex=int(regex), case=int(case_sensitive), word=int(whole_word))
+    still(s, root)
     matches = r['matches']
     if not matches:
         return f'No matches for {query!r} in the source files.'
@@ -268,8 +303,9 @@ def search(s, query, regex=False, case_sensitive=False, whole_word=False):
 
 
 def labels(s):
-    s.editor.project()
+    root = s.editor.project()['root']
     r = s.editor.get('/api/labels')
+    still(s, root)
     out = [f'Labels ({len(r["labels"])}), to use with \\ref, \\eqref, \\cref:']
     out += [f'  {x["key"]}  ({x["file"]}:{x["line"]})  {x.get("context") or ""}'.rstrip()
             for x in r['labels'][:LIST_LIMIT]]
@@ -304,17 +340,19 @@ def compile_result(r):
 
 
 def compile_project(s):
-    s.editor.project()
-    if s.editor.get('/api/settings').get('shell_escape'):
-        raise ToolError('Shell escape is on for this project: the document can run programs when it compiles, so '
-                        'the agent may not compile it (text it wrote would run). Ask the user to compile in the '
-                        'editor, or to turn shell escape off in its settings menu.')
+    root = s.editor.project()['root']
+    # The editor checks the project and shell escape once the compile holds its lock, so no switch comes between.
+    body = {'root': root, 'no_shell_escape': True}
     for _ in range(2):
         try:
-            return compile_result(s.editor.post('/api/compile', {}, timeout=COMPILE_WAIT))
+            return compile_result(s.editor.post('/api/compile', body, timeout=COMPILE_WAIT))
         except EditorError as e:
             if e.status != 409:
                 raise
+            if e.data.get('shell_escape'):
+                raise ToolError('Shell escape is on for this project: the document can run programs when it '
+                                'compiles, so the agent may not compile it (text it wrote would run). Ask the user to '
+                                'compile in the editor, or to turn shell escape off in its settings menu.') from None
         # A compile the user (or the start-up) began: wait for it, then compile what is saved now.
         until = time.monotonic() + COMPILE_WAIT
         while s.editor.get('/api/status').get('running') and time.monotonic() < until:
@@ -323,8 +361,9 @@ def compile_project(s):
 
 
 def check_submission(s):
-    s.editor.project()
+    root = s.editor.project()['root']
     r = s.editor.get('/api/check')
+    still(s, root)
     if not r.get('compiled'):
         return 'Compile first: the check reads the last compile.'
     out = []
@@ -346,8 +385,11 @@ def check_submission(s):
 
 
 def list_comments(s, include_resolved=False, path=None):
-    s.editor.project()
-    threads = [t for t in s.editor.get('/api/comments')['threads']
+    root = s.editor.project()['root']
+    r = s.editor.get('/api/comments')
+    if r.get('root') != root:
+        raise ToolError(SWITCHED)
+    threads = [t for t in r['threads']
                if (include_resolved or not t['resolved']) and (path is None or t['file'] == path)]
     if not threads:
         return 'No open review comments.' if not include_resolved else 'No review comments.'
@@ -356,17 +398,17 @@ def list_comments(s, include_resolved=False, path=None):
     for t in threads[:LIST_LIMIT]:
         state = f'resolved by {t["resolved_by"]}' if t['resolved'] else 'open'
         made = f', made on PDF page {t["pdf"]["page"]}' if t.get('origin') == 'pdf' and t.get('pdf') else ''
-        quote = t['anchor']['quote'].strip()
+        quote_ = t['anchor']['quote'].strip()
         out += ['', f'Thread {t["id"]}: {t["file"]}, line {t["anchor"]["line"]} ({state}{made})',
-                f'  on: "{quote[:300]}{"..." if len(quote) > 300 else ""}"']
+                f'  on: "{quote_[:300]}{"..." if len(quote_) > 300 else ""}"']
         out += [f'  {c["author"]} ({c["time"]}): {c["text"]}' for c in t['comments']]
     out += listed(threads, 'threads')
     return '\n'.join(out).lstrip()
 
 
 def add_comment(s, path, quote, comment, line=None):
-    s.editor.project()
-    d = s.editor.get('/api/file', path=path)
+    root = s.editor.project()['root']
+    d = read(s, root, path)
     text, quote = lf(d['content']), lf(quote)   # the page anchors comments in its text, which has \n line breaks
     if not quote.strip():
         raise ToolError('quote is empty: give a few words of the text the comment is about')
@@ -380,7 +422,7 @@ def add_comment(s, path, quote, comment, line=None):
     end = i + len(quote)
     anchor = {'quote': quote, 'prefix': text[max(0, i - CONTEXT):i], 'suffix': text[end:end + CONTEXT],
               'line': line_of(text, i)}
-    t = s.editor.post('/api/comments/new', {'root': d['root'], 'file': path, 'anchor': anchor, 'text': comment,
+    t = s.editor.post('/api/comments/new', {'root': root, 'file': path, 'anchor': anchor, 'text': comment,
                                             'author': s.author, 'origin': 'source'})
     return (f'Added thread {t["id"]} on {path}, line {anchor["line"]}, signed "{s.author}". The authors see it in the '
             "editor's Review panel.")
@@ -395,7 +437,14 @@ def reply_comment(s, thread, text=None, resolve=None):
         s.editor.post('/api/comments/reply', {'root': root, 'thread': thread, 'text': text, 'author': s.author})
         done.append('replied')
     if resolve is not None:
-        s.editor.post('/api/comments/status', {'root': root, 'thread': thread, 'resolved': resolve, 'author': s.author})
+        try:
+            s.editor.post('/api/comments/status', {'root': root, 'thread': thread, 'resolved': resolve,
+                                                   'author': s.author})
+        except ToolError as e:
+            if done and str(e) == SWITCHED:   # the reply went in; say so rather than "nothing was changed"
+                raise ToolError(f'Replied to thread {thread}, but the editor opened another project before the thread '
+                                f'could be {"resolved" if resolve else "reopened"}.') from None
+            raise
         done.append('resolved it' if resolve else 'reopened it')
     return f'Thread {thread}: {" and ".join(done)}, signed "{s.author}".'
 
@@ -426,9 +475,10 @@ TOOLS = {
                'All \\label keys (for \\ref) and bibliography entries (for \\cite) of the project, with where they '
                'are.', {}, False, READ),
     'edit_file': (edit_file, 'Edit a file',
-                  'Replace exact text in a source file and save it; the editor shows the change at once. old_text must '
-                  'be in the file exactly once (include surrounding text to make it unique), or set replace_all. Read '
-                  'the file first. Refused, with nothing saved, when the file changed after you read it.',
+                  'Replace exact text in a source file and save it; the editor shows the change at once. Read the '
+                  'file with read_file first: the edit is refused, with nothing saved, when the file changed after '
+                  'you read it. old_text must be in the file exactly once (include surrounding text to make it '
+                  'unique), or set replace_all.',
                   {'path': arg('string', 'the file, relative to the project folder', True),
                    'old_text': arg('string', 'the exact text to replace, as it is in the file', True),
                    'new_text': arg('string', 'the text to put in its place (empty to delete old_text)', True),
@@ -483,12 +533,14 @@ def checked(args, given):
     """The arguments of a call, checked against the tool's. Small local models send numbers and booleans as text."""
     if not isinstance(given, dict):
         raise ToolError('arguments must be an object')
-    out = {}
+    out, unknown = {}, sorted(set(given) - set(args))
+    takes = f'this tool takes {", ".join(args) or "none"}'
     for name, a in args.items():
         v = given.get(name)
         if v is None:
-            if a['required']:
-                raise ToolError(f'{name} is missing')
+            if a['required']:   # often a guess at the names, such as old_str for old_text: say what they are
+                raise ToolError(f'{name} is missing' + (f' (unknown arguments: {", ".join(unknown)}; {takes})'
+                                                         if unknown else ''))
             continue
         if a['type'] == 'integer':
             if isinstance(v, str) and v.strip().lstrip('-').isdigit():
@@ -504,9 +556,8 @@ def checked(args, given):
         elif not isinstance(v, str):
             raise ToolError(f'{name} must be text')
         out[name] = v
-    unknown = sorted(set(given) - set(args))
     if unknown:
-        raise ToolError(f'unknown arguments: {", ".join(unknown)}; this tool takes {", ".join(args) or "none"}')
+        raise ToolError(f'unknown arguments: {", ".join(unknown)}; {takes}')
     return out
 
 
@@ -531,14 +582,22 @@ def error(ident, code, message):
 class Server:
     """Answers one agent's program on a byte stream pair: requests in the order they come, a tool call at a time."""
 
-    def __init__(self, editor, read_only=False, out=None):
+    def __init__(self, editor, no_source_edits=False, out=None):
         self.editor, self.out = editor, out
-        self.tools = {k: t for k, t in TOOLS.items() if not (read_only and t[4])}
-        self.author = agent_name(None)
+        self.tools = {k: t for k, t in TOOLS.items() if not (no_source_edits and t[4])}
+        self.seen = {}   # (project, path): the version of the file the agent last read or wrote
         self.send_lock, self.state_lock = threading.Lock(), threading.Lock()
         self.calls = queue.Queue()
         self.current = None        # (id, tool name) of the tool call being answered
         self.cancelled = set()
+
+    @property
+    def author(self):
+        return self.editor.author
+
+    @author.setter
+    def author(self, name):
+        self.editor.author = name
 
     def send(self, message):
         data = json.dumps(message).encode('utf-8') + b'\n'
@@ -641,6 +700,6 @@ class Server:
         return reply(ident, {'content': [{'type': 'text', 'text': text}], 'isError': failed})
 
 
-def main(host='127.0.0.1', port=None, root=None, read_only=False):
+def main(host='127.0.0.1', port=None, root=None, no_source_edits=False):
     """Serve MCP on stdin and stdout until the agent's program closes stdin."""
-    Server(Editor(host, port, root), read_only, sys.stdout.buffer).run(sys.stdin.buffer)
+    Server(Editor(host, port, root), no_source_edits, sys.stdout.buffer).run(sys.stdin.buffer)

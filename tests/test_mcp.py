@@ -73,8 +73,8 @@ class Protocol(unittest.TestCase):
         self.assertTrue(tools['read_file']['annotations']['readOnlyHint'])
         self.assertTrue(tools['edit_file']['annotations']['destructiveHint'])
 
-    def test_read_only_offers_no_tools_that_change_sources(self):
-        srv = mcp.Server(mcp.Editor(port=1), read_only=True)
+    def test_no_source_edits_offers_no_tools_that_change_sources(self):
+        srv = mcp.Server(mcp.Editor(port=1), no_source_edits=True)
         r, = run(srv, request(1, 'tools/list'))
         names = {t['name'] for t in r['result']['tools']}
         self.assertNotIn('edit_file', names)
@@ -111,7 +111,9 @@ class Protocol(unittest.TestCase):
                          {'query': 'x', 'regex': True})
         for given, said in (({}, 'path is missing'), ({'path': 3}, 'path must be text'),
                             ({'path': 'a', 'start_line': True}, 'whole number'),
-                            ({'path': 'a', 'lines': 3}, 'unknown arguments: lines')):
+                            ({'path': 'a', 'lines': 3}, 'unknown arguments: lines'),
+                            ({'file': 'a'}, r'path is missing \(unknown arguments: file; this tool takes path, '
+                                            r'start_line, end_line\)')):
             with self.assertRaisesRegex(mcp.ToolError, said):
                 mcp.checked(args, given)
         r, = run(mcp.Server(mcp.Editor(port=1)), call(1, 'read_file'))
@@ -263,6 +265,7 @@ class Tools(unittest.TestCase):
         self.assertFalse((self.root.parent / 'outside.tex').exists())
 
     def test_edit_file(self):
+        self.tool('read_file', path='main.tex')
         self.assertIn('line 4', self.tool('edit_file', path='main.tex', old_text='tset', new_text='test'))
         self.assertIn('This is a test.', (self.root / 'main.tex').read_text())
         with self.assertRaisesRegex(mcp.ToolError, r'2 times \(lines 4, 6\)'):
@@ -277,29 +280,125 @@ class Tools(unittest.TestCase):
 
     def test_edit_keeps_windows_line_endings(self):
         (self.root / 'crlf.tex').write_bytes(b'one\r\ntwo\r\nthree\r\n')
+        self.tool('read_file', path='crlf.tex')
         self.tool('edit_file', path='crlf.tex', old_text='one\ntwo', new_text='one\nand two')
         self.assertEqual((self.root / 'crlf.tex').read_bytes(), b'one\r\nand two\r\nthree\r\n')
 
     def test_edit_never_overwrites_typing_saved_meanwhile(self):
+        self.tool('read_file', path='main.tex')
         get = mcp.Editor.get
 
         def typed_meanwhile(editor, endpoint, **query):
             r = get(editor, endpoint, **query)
-            if endpoint == '/api/file':   # the user saves in the editor between the agent's read and its save
+            if endpoint == '/api/file':   # the user saves in the editor between the edit's own read and its save
                 (self.root / 'main.tex').write_bytes(MAIN.replace('tset', 'TEST').encode())
             return r
         with patch.object(mcp.Editor, 'get', typed_meanwhile):
-            with self.assertRaisesRegex(mcp.ToolError, 'changed while you were editing it'):
+            with self.assertRaisesRegex(mcp.ToolError, 'changed since you read it'):
                 self.tool('edit_file', path='main.tex', old_text='This is a', new_text='Bye')
         self.assertEqual((self.root / 'main.tex').read_text(), MAIN.replace('tset', 'TEST'))
+
+    def test_edit_is_checked_against_the_revision_the_agent_read(self):
+        with self.assertRaisesRegex(mcp.ToolError, 'Read main.tex with read_file before editing it'):
+            self.tool('edit_file', path='main.tex', old_text='tset', new_text='test')
+        self.tool('read_file', path='main.tex', end_line=2)   # any part of the file: the version is the whole file's
+        # The user saves a change elsewhere in the file; the agent's text is still there, but its picture is old.
+        user = MAIN.replace('\\section{Method}', '\\section{Methods}')
+        (self.root / 'main.tex').write_bytes(user.encode())
+        with self.assertRaisesRegex(mcp.ToolError, 'changed since you read it.*Read it again with read_file'):
+            self.tool('edit_file', path='main.tex', old_text='tset', new_text='test')
+        self.assertEqual((self.root / 'main.tex').read_text(), user)
+        self.tool('read_file', path='main.tex')
+        self.tool('edit_file', path='main.tex', old_text='tset', new_text='test')
+        # Its own edit is what it saw last: it edits on without reading again.
+        self.tool('edit_file', path='main.tex', old_text='Methods', new_text='Method and data')
+        self.assertEqual((self.root / 'main.tex').read_text(),
+                         user.replace('tset', 'test').replace('Methods', 'Method and data'))
+        self.tool('create_file', path='notes.tex', content='One.')
+        self.tool('edit_file', path='notes.tex', old_text='One.', new_text='Two.')
+        self.assertEqual((self.root / 'notes.tex').read_bytes(), b'Two.\n')
+
+    def other_project(self):
+        other = Path(self.tmp.name).resolve() / 'B'
+        other.mkdir()
+        (other / 'main.tex').write_bytes(MAIN.encode())
+        return other
+
+    def switch(self, root):
+        with patch.object(server, 'NO_INITIAL_COMPILE', True), patch.object(server, 'remember_project'):
+            server.activate_project(root)
+
+    def test_a_project_switch_during_a_call_changes_neither_project(self):
+        a, b = self.root / 'main.tex', self.other_project() / 'main.tex'
+        self.tool('read_file', path='main.tex')
+        get, post = mcp.Editor.get, mcp.Editor.post
+
+        def switch_before(method, endpoint, target):
+            def call(editor, *args, **kw):
+                if args[0] == endpoint and target is not None:
+                    self.switch(target)
+                return method(editor, *args, **kw)
+            return call
+        cases = [('get', '/api/file', 'edit_file', dict(path='main.tex', old_text='tset', new_text='test')),
+                 ('post', '/api/file', 'edit_file', dict(path='main.tex', old_text='tset', new_text='test')),
+                 ('post', '/api/file', 'create_file', dict(path='new.tex', content='x')),
+                 ('get', '/api/file', 'add_comment', dict(path='main.tex', quote='tset', comment='x')),
+                 ('post', '/api/comments/new', 'add_comment', dict(path='main.tex', quote='tset', comment='x')),
+                 ('post', '/api/compile', 'compile', {})]
+        for method, endpoint, name, args in cases:
+            with self.subTest(name=name, before=endpoint):
+                self.switch(self.root)
+                self.tool('read_file', path='main.tex')
+                which = {'get': ('get', switch_before(get, endpoint, b.parent), post),
+                         'post': ('post', get, switch_before(post, endpoint, b.parent))}[method]
+                with patch.object(mcp.Editor, 'get', which[1]), patch.object(mcp.Editor, 'post', which[2]), \
+                        patch.object(server, 'run_latexmk') as latexmk:
+                    with self.assertRaisesRegex(mcp.ToolError, 'opened another project'):
+                        self.tool(name, **args)
+                latexmk.assert_not_called()
+                for f in (a, b):
+                    self.assertEqual(f.read_bytes(), MAIN.encode())
+                    self.assertFalse((f.parent / 'new.tex').exists())
+                    self.assertEqual(server.comments.threads(f.parent, lambda rel, r=f.parent: r / rel), [])
+
+    def test_reads_from_a_switched_project_are_refused(self):
+        b = self.other_project()
+        get = mcp.Editor.get
+        args = {'search': {'query': 'Hello'}, 'read_file': {'path': 'main.tex'}}
+        for name, endpoint in (('read_file', '/api/file'), ('search', '/api/search'), ('labels', '/api/labels'),
+                               ('list_comments', '/api/comments'), ('check_submission', '/api/check'),
+                               ('project_info', '/api/files')):
+            with self.subTest(name=name):
+                self.switch(self.root)
+
+                def switched(editor, ep, **query):
+                    if ep == endpoint:
+                        self.switch(b)
+                    return get(editor, ep, **query)
+                with patch.object(mcp.Editor, 'get', switched):
+                    with self.assertRaisesRegex(mcp.ToolError, 'opened another project'):
+                        self.tool(name, **args.get(name, {}))
+
+    def test_history_credits_the_agent(self):
+        self.mcp.author = 'Claude Code (AI)'
+        self.tool('read_file', path='main.tex')
+        self.tool('edit_file', path='main.tex', old_text='tset', new_text='test')
+        self.tool('create_file', path='sections/method.tex', content='Text.')
+        h = server.history.of(self.root)
+        h.page()   # reads what the server recorded
+        made = {rel: e['authors'] for e in h.entries if e['source'] == 'edit' for rel in e['files']}
+        self.assertEqual(made['main.tex'], ['Claude Code (AI)'])
+        self.assertEqual(made['sections/method.tex'], ['Claude Code (AI)'])
 
     def test_create_file(self):
         self.assertIn('\\input', self.tool('create_file', path='sections/method.tex', content='Text.'))
         self.assertEqual((self.root / 'sections' / 'method.tex').read_bytes(), b'Text.\n')
         with self.assertRaisesRegex(mcp.ToolError, 'already exists'):
             self.tool('create_file', path='main.tex', content='x')
-        with self.assertRaisesRegex(mcp.ToolError, 'editable extension'):
+        with self.assertRaisesRegex(mcp.ToolError, 'not an editable file'):
             self.tool('create_file', path='notes.docx', content='x')
+        with self.assertRaisesRegex(mcp.ToolError, 'not allowed here'):
+            self.tool('create_file', path='build/x.tex', content='x')
         self.assertEqual((self.root / 'main.tex').read_bytes(), MAIN.encode())
 
     def test_search_and_labels(self):
@@ -347,10 +446,10 @@ class Tools(unittest.TestCase):
                 self.tool('edit_file', path=path, old_text='$pdf_mode = 1;', new_text='system("touch owned");')
         self.assertEqual((self.root / 'latexmkrc').read_text(), '$pdf_mode = 1;\n')
         self.assertFalse((self.root / '.latexmkrc').exists())
-        with patch.object(server, 'SHELL_ESCAPE', True), patch.object(server, 'run_compile') as compile_:
+        with patch.object(server, 'SHELL_ESCAPE', True), patch.object(server, 'run_latexmk') as latexmk:
             with self.assertRaisesRegex(mcp.ToolError, 'Shell escape is on'):
                 self.tool('compile')
-        compile_.assert_not_called()
+        latexmk.assert_not_called()
 
     def test_check_before_compiling(self):
         self.assertIn('Compile first', self.tool('check_submission'))
@@ -360,6 +459,7 @@ class Tools(unittest.TestCase):
         text = self.tool('compile')
         self.assertIn('Compile succeeded: main.tex with pdflatex', text)
         self.assertIn('Nothing to fix', self.tool('check_submission'))
+        self.tool('read_file', path='main.tex')
         self.tool('edit_file', path='main.tex', old_text='This is a tset.', new_text='This is \\tset. \\ref{nope}')
         text = self.tool('compile')
         self.assertIn('Compile failed', text)
@@ -389,11 +489,11 @@ class CommandLine(unittest.TestCase):
         self.assertEqual([a['id'] for a in answers], [1, 2], p.stderr)
         self.assertIn('\\documentclass{article}', answers[1]['result']['content'][0]['text'])
 
-    def test_read_only_needs_mcp(self):
-        p = subprocess.run([sys.executable, '-m', 'offline_tex_editor', '--read-only'], cwd=REPO, capture_output=True,
-                           text=True, timeout=60)
+    def test_no_source_edits_needs_mcp(self):
+        p = subprocess.run([sys.executable, '-m', 'offline_tex_editor', '--no-source-edits'], cwd=REPO,
+                           capture_output=True, text=True, timeout=60)
         self.assertEqual(p.returncode, 2)
-        self.assertIn('--read-only goes with --mcp', p.stderr)
+        self.assertIn('--no-source-edits goes with --mcp', p.stderr)
 
 
 if __name__ == '__main__':

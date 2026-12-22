@@ -4,7 +4,7 @@ only; serves on 127.0.0.1 by default.
 
     offline-tex-editor [--root PROJECT_DIR] [--main FILE] [--engine auto] [--port N] [--open]
     offline-tex-editor --root PROJECT_DIR --webdav FOLDER_URL [--webdav-user NAME]
-    offline-tex-editor --mcp [--root PROJECT_DIR] [--read-only]   (started by an AI agent's program)
+    offline-tex-editor --mcp [--root PROJECT_DIR] [--no-source-edits]   (started by an AI agent's program)
 
 Compiles with latexmk into <root>/build/<jobname>.pdf with -synctex=1, and -f so a PDF is still produced when there
 are errors.
@@ -324,8 +324,10 @@ def read_logs():
     return errors, warnings
 
 
-def run_compile():
+def run_compile(check=None):
     with compile_lock:
+        if check is not None:   # under the lock: opening another project waits for it (activate_project)
+            check()
         last_compile.update(running=True, started=time.time(), stopped=False)
         proc_state['stop'] = False
         t0 = time.time()
@@ -1222,6 +1224,9 @@ def same_project(b):
 def h_file(q):
     # Return the project and version of the very file we read, even if another tab is switching projects or saving.
     with project_lock, fs_lock:
+        if q.get('root') and q['root'] != str(ROOT):
+            raise Conflict({'error': 'this page shows another project: reload it to see the one that is open now',
+                            'reload': True})
         p = editable(q['path'])
         text, enc, eol = project.read_source(p)
         return {'root': str(ROOT), 'path': q['path'], 'content': text, 'mtime': p.stat().st_mtime,
@@ -1235,6 +1240,10 @@ def h_save(b):
         if 'root' in b:   # older clients only send the modification time
             same_project(b)
         p = editable(b['path'])
+        if b.get('create'):   # a new file only (the MCP server's create_file): never one that exists, nor in build/
+            fs_target(b['path'])
+            if p.exists():
+                raise UserError(f"{b['path']} already exists")
         on_disk = p.stat().st_mtime if p.exists() else None
         if not b.get('force') and on_disk is not None:
             if ((b.get('mtime') is not None and abs(on_disk - b['mtime']) > 1e-6) or
@@ -1260,7 +1269,16 @@ def h_status(q):
 def h_compile(b):
     if compile_lock.locked():
         raise Conflict({'error': 'a compile is already running'})
-    return run_compile()
+    return run_compile(lambda: compile_allowed(b))
+
+
+def compile_allowed(b):
+    """Refuse a compile asked for another project than the one open, or asked without shell escape (by the MCP
+    server, so that text from an agent never runs programs) while shell escape is on."""
+    if 'root' in b:
+        same_project(b)
+    if b.get('no_shell_escape') and SHELL_ESCAPE:
+        raise Conflict({'error': 'shell escape is on for this project', 'shell_escape': True})
 
 
 def h_outline(q):
@@ -1291,13 +1309,9 @@ def h_comments(q):
 
 
 def h_comment_new(b):
-    same_project(b)
     rel = b.get('file')
     if not isinstance(rel, str) or not rel:
         raise UserError('choose the file to comment on')
-    p = editable(rel)
-    if not p.is_file():
-        raise FileNotFoundError(f'{rel} is not in the project')
     anchor = comments.anchor_field(b.get('anchor'))
     text = comments.text_field(b.get('text'), 'the comment', comments.MAX_TEXT)
     author = comment_author(b)
@@ -1305,41 +1319,46 @@ def h_comment_new(b):
     if origin not in comments.ORIGINS:
         raise UserError('a comment is made on the source or on the PDF')
     pdf = comments.pdf_field(b.get('pdf')) if origin == 'pdf' else None
-    with fs_lock:
+    # Under project_lock, as saves are: a project switch cannot come between the check and the write.
+    with project_lock, fs_lock:
+        same_project(b)
+        p = editable(rel)
+        if not p.is_file():
+            raise FileNotFoundError(f'{rel} is not in the project')
         return comments.create(ROOT, rel_of(p), anchor, text, author, safe, origin, pdf)
 
 
 def h_comment_reply(b):
-    same_project(b)
     text = comments.text_field(b.get('text'), 'the reply', comments.MAX_TEXT)
     author = comment_author(b)
-    with fs_lock:
+    with project_lock, fs_lock:
+        same_project(b)
         comments.add(ROOT, b.get('thread'), 'comment', author, safe, text=text)
         return comments.load(ROOT, b['thread'], safe)
 
 
 def h_comment_status(b):
-    same_project(b)
     if not isinstance(b.get('resolved'), bool):
         raise UserError('say whether the thread is resolved')
     author = comment_author(b)
-    with fs_lock:
+    with project_lock, fs_lock:
+        same_project(b)
         comments.add(ROOT, b.get('thread'), 'resolve' if b['resolved'] else 'reopen', author, safe)
         return comments.load(ROOT, b['thread'], safe)
 
 
 def h_comment_anchor(b):
-    same_project(b)
     anchor = comments.anchor_field(b.get('anchor'))
     author = comment_author(b)
-    with fs_lock:
+    with project_lock, fs_lock:
+        same_project(b)
         comments.add(ROOT, b.get('thread'), 'anchor', author, safe, anchor=anchor)
         return comments.load(ROOT, b['thread'], safe)
 
 
 def h_comment_delete(b):
-    same_project(b)
-    with fs_lock:
+    with project_lock, fs_lock:
+        same_project(b)
         return comments.delete(ROOT, b.get('thread'), safe, b.get('comment'))
 
 
@@ -2052,13 +2071,15 @@ def main(argv=None):
                          'your running editor: speaks the Model Context Protocol on stdin and stdout, for the agent\'s '
                          'program to start. With --root, only while the editor has that project open; with --port, '
                          'the editor on that port')
-    ap.add_argument('--read-only', action='store_true', help='with --mcp: no editing or creating source files (the agent can still compile and comment)')
+    ap.add_argument('--no-source-edits', action='store_true',
+                    help='with --mcp: no editing or creating source files (the agent can still compile, comment and '
+                         'resolve threads)')
     ap.add_argument('--version', action='version', version=f'%(prog)s {__version__}')
     a = ap.parse_args(argv)
     if a.mcp:   # before anything prints or logs: stdout carries the protocol
-        return mcp.main(a.host, a.port, a.root, a.read_only)
-    if a.read_only:
-        ap.error('--read-only goes with --mcp')
+        return mcp.main(a.host, a.port, a.root, a.no_source_edits)
+    if a.no_source_edits:
+        ap.error('--no-source-edits goes with --mcp')
     launcher.log_to_file(always=a.log)   # from a shortcut, there is no terminal to write to
     if a.shortcut:
         try:
