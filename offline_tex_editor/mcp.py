@@ -12,6 +12,7 @@ import json
 import os
 import posixpath
 import queue
+import secrets
 import sys
 import threading
 import time
@@ -94,6 +95,9 @@ class Editor:
         except ValueError:
             raise ToolError(f'the editor answered {path} with something other than JSON') from None
         data = data if isinstance(data, dict) else {}
+        if res.status == 404 and path.startswith('/api/mcp/') and data.get('error') == 'not found':
+            raise ToolError('The running editor does not support this MCP operation. Ask the user to update and '
+                            'restart the editor, then try again.')
         if res.status == 409 and data.get('reload'):   # the editor checked the project under its lock: another is open
             raise ToolError(SWITCHED)
         if res.status != 200:
@@ -158,7 +162,10 @@ def seen_key(root, path):
 
 def read(s, root, path):
     """The file as the editor has it, from the project the tool started on (the editor checks it under its lock)."""
-    return s.editor.get('/api/file', path=path, root=root)
+    d = s.editor.get('/api/file', path=path, root=root)
+    if d.get('root') != root:   # an older editor ignores the root parameter
+        raise ToolError(SWITCHED)
+    return d
 
 
 def project_info(s):
@@ -196,8 +203,14 @@ def project_info(s):
 def read_file(s, path, start_line=1, end_line=None):
     root = s.editor.project()['root']
     d = read(s, root, path)
-    s.seen[seen_key(root, path)] = d['version']   # edit_file changes only what the agent has seen
-    lines = lf(d['content']).split('\n')
+    result = numbered_lines(path, d['content'], start_line, end_line)
+    # Only a successful read gives the agent a new revision to edit.
+    s.seen[seen_key(root, path)] = d['version']
+    return result
+
+
+def numbered_lines(path, content, start_line, end_line):
+    lines = lf(content).split('\n')
     if lines[-1] == '':
         lines.pop()
     if not lines:
@@ -231,7 +244,7 @@ def writable(path):
 def save(s, root, path, content, **how):
     """Save under the editor's locks, in the project the tool started on; returns the new version."""
     try:
-        r = s.editor.post('/api/file', dict(how, root=root, path=path, content=content))
+        r = s.editor.post('/api/mcp/file', dict(how, root=root, path=path, content=content))
     except EditorError as e:
         if e.status != 409:
             raise
@@ -341,11 +354,15 @@ def compile_result(r):
 
 def compile_project(s):
     root = s.editor.project()['root']
-    # The editor checks the project and shell escape once the compile holds its lock, so no switch comes between.
-    body = {'root': root, 'no_shell_escape': True}
+    token = secrets.token_hex(16)   # request ids can be the same in two agents
     for _ in range(2):
+        with s.state_lock:
+            if s.compile_cancelled.is_set():
+                raise ToolError('Compile cancelled.')
+            s.compile_token = token
         try:
-            return compile_result(s.editor.post('/api/compile', body, timeout=COMPILE_WAIT))
+            body = {'root': root, 'token': token}
+            return compile_result(s.editor.post('/api/mcp/compile', body, timeout=COMPILE_WAIT))
         except EditorError as e:
             if e.status != 409:
                 raise
@@ -353,10 +370,14 @@ def compile_project(s):
                 raise ToolError('Shell escape is on for this project: the document can run programs when it '
                                 'compiles, so the agent may not compile it (text it wrote would run). Ask the user to '
                                 'compile in the editor, or to turn shell escape off in its settings menu.') from None
+        finally:
+            with s.state_lock:
+                s.compile_token = None
         # A compile the user (or the start-up) began: wait for it, then compile what is saved now.
         until = time.monotonic() + COMPILE_WAIT
         while s.editor.get('/api/status').get('running') and time.monotonic() < until:
-            time.sleep(1)
+            if s.compile_cancelled.wait(1):
+                raise ToolError('Compile cancelled.')
     raise ToolError('Another compile is running; try again when it is done.')
 
 
@@ -422,8 +443,8 @@ def add_comment(s, path, quote, comment, line=None):
     end = i + len(quote)
     anchor = {'quote': quote, 'prefix': text[max(0, i - CONTEXT):i], 'suffix': text[end:end + CONTEXT],
               'line': line_of(text, i)}
-    t = s.editor.post('/api/comments/new', {'root': root, 'file': path, 'anchor': anchor, 'text': comment,
-                                            'author': s.author, 'origin': 'source'})
+    t = s.editor.post('/api/mcp/comments/new', {'root': root, 'file': path, 'anchor': anchor, 'text': comment,
+                                                'author': s.author, 'origin': 'source'})
     return (f'Added thread {t["id"]} on {path}, line {anchor["line"]}, signed "{s.author}". The authors see it in the '
             "editor's Review panel.")
 
@@ -434,12 +455,12 @@ def reply_comment(s, thread, text=None, resolve=None):
     root = s.editor.project()['root']
     done = []
     if text is not None:
-        s.editor.post('/api/comments/reply', {'root': root, 'thread': thread, 'text': text, 'author': s.author})
+        s.editor.post('/api/mcp/comments/reply', {'root': root, 'thread': thread, 'text': text, 'author': s.author})
         done.append('replied')
     if resolve is not None:
         try:
-            s.editor.post('/api/comments/status', {'root': root, 'thread': thread, 'resolved': resolve,
-                                                   'author': s.author})
+            s.editor.post('/api/mcp/comments/status', {'root': root, 'thread': thread, 'resolved': resolve,
+                                                       'author': s.author})
         except ToolError as e:
             if done and str(e) == SWITCHED:   # the reply went in; say so rather than "nothing was changed"
                 raise ToolError(f'Replied to thread {thread}, but the editor opened another project before the thread '
@@ -590,6 +611,8 @@ class Server:
         self.calls = queue.Queue()
         self.current = None        # (id, tool name) of the tool call being answered
         self.cancelled = set()
+        self.compile_cancelled = threading.Event()
+        self.compile_token = None   # set only while asking the editor to compile, never while waiting for its user
 
     @property
     def author(self):
@@ -661,10 +684,13 @@ class Server:
     def cancel(self, ident):
         with self.state_lock:
             self.cancelled.add(ident)
-            compiling = self.current == (ident, 'compile')
-        if compiling:   # stop latexmk too, as the Stop button does, rather than let it run on unseen
+            if self.current != (ident, 'compile'):
+                return
+            self.compile_cancelled.set()
+            token = self.compile_token
+        if token:
             try:
-                self.editor.post('/api/compile/stop', {})
+                self.editor.post('/api/mcp/compile/stop', {'token': token})
             except ToolError:
                 pass
 
@@ -678,6 +704,7 @@ class Server:
             with self.state_lock:
                 if ident in self.cancelled:
                     continue
+                self.compile_cancelled.clear()
                 self.current = (ident, name)
             answer = self.call(ident, name, params)
             with self.state_lock:

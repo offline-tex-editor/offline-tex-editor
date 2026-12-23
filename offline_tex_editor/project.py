@@ -102,8 +102,12 @@ def read_source(p):
     return text, enc, '\r\n' if '\r\n' in text else '\n'
 
 
+def source_bytes(text, encoding):
+    return text.encode(encoding if encoding in ('utf-8', 'latin-1') else 'utf-8')
+
+
 def write_source(p, text, encoding='utf-8'):
-    raw = text.encode(encoding if encoding in ('utf-8', 'latin-1') else 'utf-8')
+    raw = source_bytes(text, encoding)
     p.write_bytes(raw)
     return raw
 

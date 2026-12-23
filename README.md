@@ -666,7 +666,8 @@ calls the list `servers` instead of `mcpServers`:
 Write the program's full path if it is not on the agent's `PATH` (`which offline-tex-editor`, or
 `where offline-tex-editor` on Windows).
 
-Then start the editor as usual and open your project. `--mcp` does not start an editor of its own: it works through
+Then start the editor as usual and open your project. After an upgrade, restart the editor so it can accept the
+agent's edits, comments and compile requests. `--mcp` does not start an editor of its own: it works through
 the editor running for your user (the one a click on the shortcut opens), or with `--port N` the editor on that port.
 With `--root DIR`, the agent works only while the editor has that project open, which suits an agent started in the
 project folder (`--root .`).

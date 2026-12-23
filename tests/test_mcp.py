@@ -143,13 +143,6 @@ class Protocol(unittest.TestCase):
         srv.run(lines())
         self.assertEqual([json.loads(x)['id'] for x in out.getvalue().splitlines()], [3])
 
-    def test_cancelling_a_compile_stops_it(self):
-        srv = mcp.Server(mcp.Editor(port=1))
-        srv.current = (7, 'compile')
-        with patch.object(mcp.Editor, 'post') as post:
-            srv.cancel(7)
-        post.assert_called_once_with('/api/compile/stop', {})
-
     def test_compile_result_lists_errors_with_places_and_hints(self):
         text = mcp.compile_result({
             'main': 'main.tex', 'engine': 'pdflatex', 'seconds': 1.2, 'success': False,
@@ -298,6 +291,39 @@ class Tools(unittest.TestCase):
                 self.tool('edit_file', path='main.tex', old_text='This is a', new_text='Bye')
         self.assertEqual((self.root / 'main.tex').read_text(), MAIN.replace('tset', 'TEST'))
 
+    def test_failed_first_read_does_not_allow_an_edit(self):
+        with self.assertRaisesRegex(mcp.ToolError, 'only 7 lines'):
+            self.tool('read_file', path='main.tex', start_line=8)
+        with self.assertRaisesRegex(mcp.ToolError, 'Read main.tex with read_file'):
+            self.tool('edit_file', path='main.tex', old_text='tset', new_text='test')
+        self.assertEqual((self.root / 'main.tex').read_bytes(), MAIN.encode())
+
+    def test_failed_reread_does_not_refresh_the_revision(self):
+        self.tool('read_file', path='main.tex')
+        user = MAIN.replace('Introduction', 'Background').encode()
+        (self.root / 'main.tex').write_bytes(user)
+        with self.assertRaisesRegex(mcp.ToolError, 'end_line is before start_line'):
+            self.tool('read_file', path='main.tex', start_line=4, end_line=3)
+        with self.assertRaisesRegex(mcp.ToolError, 'changed since you read it'):
+            self.tool('edit_file', path='main.tex', old_text='tset', new_text='test')
+        self.assertEqual((self.root / 'main.tex').read_bytes(), user)
+
+    def test_edit_does_not_recreate_a_file_renamed_before_save(self):
+        old, new = self.root / 'notes.tex', self.root / 'renamed.tex'
+        old.write_bytes(b'Original notes.\n')
+        self.tool('read_file', path=old.name)
+        post = self.mcp.editor.post
+
+        def rename_before_save(*args, **kwargs):
+            old.rename(new)
+            return post(*args, **kwargs)
+
+        with patch.object(self.mcp.editor, 'post', rename_before_save):
+            with self.assertRaisesRegex(mcp.ToolError, 'changed since you read it'):
+                self.tool('edit_file', path=old.name, old_text='Original', new_text='Updated')
+        self.assertFalse(old.exists())
+        self.assertEqual(new.read_bytes(), b'Original notes.\n')
+
     def test_edit_is_checked_against_the_revision_the_agent_read(self):
         with self.assertRaisesRegex(mcp.ToolError, 'Read main.tex with read_file before editing it'):
             self.tool('edit_file', path='main.tex', old_text='tset', new_text='test')
@@ -340,11 +366,11 @@ class Tools(unittest.TestCase):
                 return method(editor, *args, **kw)
             return call
         cases = [('get', '/api/file', 'edit_file', dict(path='main.tex', old_text='tset', new_text='test')),
-                 ('post', '/api/file', 'edit_file', dict(path='main.tex', old_text='tset', new_text='test')),
-                 ('post', '/api/file', 'create_file', dict(path='new.tex', content='x')),
+                 ('post', '/api/mcp/file', 'edit_file', dict(path='main.tex', old_text='tset', new_text='test')),
+                 ('post', '/api/mcp/file', 'create_file', dict(path='new.tex', content='x')),
                  ('get', '/api/file', 'add_comment', dict(path='main.tex', quote='tset', comment='x')),
-                 ('post', '/api/comments/new', 'add_comment', dict(path='main.tex', quote='tset', comment='x')),
-                 ('post', '/api/compile', 'compile', {})]
+                 ('post', '/api/mcp/comments/new', 'add_comment', dict(path='main.tex', quote='tset', comment='x')),
+                 ('post', '/api/mcp/compile', 'compile', {})]
         for method, endpoint, name, args in cases:
             with self.subTest(name=name, before=endpoint):
                 self.switch(self.root)
@@ -400,6 +426,65 @@ class Tools(unittest.TestCase):
         with self.assertRaisesRegex(mcp.ToolError, 'not allowed here'):
             self.tool('create_file', path='build/x.tex', content='x')
         self.assertEqual((self.root / 'main.tex').read_bytes(), MAIN.encode())
+
+    def test_older_editor_cannot_overwrite_an_existing_file_or_compile(self):
+        # Before MCP, /api/file ignored 'create' and saved unconditionally. The old compile route also
+        # ignored the project and shell escape checks. Never fall back to either, even after a restart.
+        legacy = {k: v for k, v in server.POST_ROUTES.items() if not k.startswith('/api/mcp/')}
+        with patch.dict(server.POST_ROUTES, legacy, clear=True), patch.object(server, 'run_latexmk') as latexmk:
+            self.tool('read_file', path='main.tex')
+            for name, args in [('create_file', dict(path='main.tex', content='Replacement')),
+                               ('edit_file', dict(path='main.tex', old_text='tset', new_text='test')),
+                               ('compile', {})]:
+                with self.subTest(name=name), self.assertRaisesRegex(mcp.ToolError, 'restart the editor'):
+                    self.tool(name, **args)
+            latexmk.assert_not_called()
+        self.assertEqual((self.root / 'main.tex').read_bytes(), MAIN.encode())
+
+    def test_cancelling_while_waiting_neither_stops_the_user_nor_retries(self):
+        editor = self.mcp.editor
+        get = editor.get
+
+        def cancel_on_status(path, **query):
+            result = get(path, **query)
+            if path == '/api/status':
+                self.mcp.cancel(7)
+                server.last_compile['running'] = False
+            return result
+
+        with server.compile_lock, patch.dict(server.last_compile, running=True), \
+                patch.object(editor, 'get', cancel_on_status), patch.object(editor, 'post', wraps=editor.post) as post:
+            self.assertEqual(run(self.mcp, call(7, 'compile')), [])
+        self.assertEqual([c.args[0] for c in post.call_args_list], ['/api/mcp/compile'])
+
+    def test_cancellation_stops_only_the_callers_compile(self):
+        stopped = []
+
+        def compiling(timeout):
+            # Another agent can have the same request id. Only this compile's token can stop it.
+            stopped.append(self.mcp.editor.post('/api/mcp/compile/stop', {'token': 'different'})['stopped'])
+            self.mcp.cancel(7)
+            return '', None
+
+        with patch.object(server.subprocess, 'Popen') as start, patch.object(server, 'kill_tree') as kill, \
+                patch.object(server, 'rotate_snapshots'):
+            start.return_value.communicate.side_effect = compiling
+            self.assertEqual(run(self.mcp, call(7, 'compile')), [])
+            self.assertEqual(stopped, [False])
+            kill.assert_called_once_with(start.return_value)
+        self.assertTrue(server.last_compile['stopped'])
+
+    def test_cancel_arrives_before_the_compile_request(self):
+        post = self.mcp.editor.post
+
+        def cancel_first(path, *args, **kwargs):
+            if path == '/api/mcp/compile':
+                self.mcp.cancel(7)
+            return post(path, *args, **kwargs)
+
+        with patch.object(self.mcp.editor, 'post', cancel_first), patch.object(server, 'run_latexmk') as latexmk:
+            self.assertEqual(run(self.mcp, call(7, 'compile')), [])
+            latexmk.assert_not_called()
 
     def test_search_and_labels(self):
         (self.root / 'refs.bib').write_text('@book{knuth84, title={The TeXbook}}\n')
