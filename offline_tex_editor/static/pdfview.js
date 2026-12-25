@@ -583,8 +583,8 @@ $('pdf').addEventListener('click', ev => {
 (() => {
   const main = document.querySelector('main'), side = $('side'), sideSplit = $('sideSplit');
   const editor = $('editorWrap'), split = $('split');
-  const minSide = 200, savedSide = store.get('sidebarWidth', 264);
-  let preferredSide = Number.isFinite(savedSide) ? savedSide : 264;
+  const minSide = 230, savedSide = store.get('sidebarWidth', 310);
+  let preferredSide = Number.isFinite(savedSide) ? savedSide : 310;
   function setSideWidth(width) {
     const max = Math.max(minSide, Math.floor(main.clientWidth * .45));
     const clamped = Math.min(max, Math.max(minSide, Math.round(width)));

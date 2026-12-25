@@ -1,7 +1,38 @@
-// Editor and PDF appearance are independent and persist across projects.
+// Text sizes, and the editor and PDF themes: independent of each other, and kept across projects.
 import { $, el, store } from './util.js';
 import { themes, applyTheme } from './themes.js';
 
+// ---------- text sizes ----------
+// Everything but the source text: app.css has the sizes for each value of data-text.
+const TEXT_SIZES = [['small', 'Small'], ['normal', 'Normal'], ['large', 'Large'], ['larger', 'Larger']];
+let textSize = store.get('textSize', 'normal');
+if (!TEXT_SIZES.some(([id]) => id === textSize)) textSize = 'normal';
+const SOURCE = { min: 11, max: 28, normal: 15 };   // px
+let sourceSize = store.get('sourceTextSize', SOURCE.normal);
+if (!Number.isInteger(sourceSize) || sourceSize < SOURCE.min || sourceSize > SOURCE.max) sourceSize = SOURCE.normal;
+function updateText() {
+  const root = document.documentElement;
+  root.dataset.text = textSize;
+  root.style.setProperty('--source-text', sourceSize + 'px');
+  $('textSizeSelect').value = textSize;
+  $('sourceSize').textContent = sourceSize + ' px';
+  $('sourceSmaller').disabled = sourceSize <= SOURCE.min;
+  $('sourceLarger').disabled = sourceSize >= SOURCE.max;
+  // CodeMirror keeps the character size it measured
+  for (const e of document.querySelectorAll('.CodeMirror')) e.CodeMirror.refresh();
+}
+function resizeSource(by) {
+  sourceSize = Math.min(SOURCE.max, Math.max(SOURCE.min, sourceSize + by));
+  store.set('sourceTextSize', sourceSize);
+  updateText();
+}
+$('textSizeSelect').append(...TEXT_SIZES.map(([id, name]) => el('option', { value: id }, name)));
+$('textSizeSelect').onchange = () => { textSize = $('textSizeSelect').value; store.set('textSize', textSize); updateText(); };
+$('sourceSmaller').onclick = () => resizeSource(-1);
+$('sourceLarger').onclick = () => resizeSource(1);
+updateText();
+
+// ---------- themes ----------
 const isDark = id => themes.some(t => t.id === id && t.mode !== 'light');
 const system = matchMedia('(prefers-color-scheme: dark)');
 let selected = store.get('theme', null);
@@ -41,8 +72,8 @@ if (!pdfChoices.includes(pdfTheme)) pdfTheme = 'classic';
 if (store.get('pdfAppearanceVersion', 0) < 2 && !store.get('pdfDark', false)) pdfTheme = 'light';
 let lastPdfTheme = store.get('pdfLastTheme', 'classic');
 if (!pdfChoices.includes(lastPdfTheme) || lastPdfTheme === 'light') lastPdfTheme = 'classic';
-$('pdfThemeSelect').append(option('light', 'PDF · Classic Light'), option('classic', 'PDF · Classic invert'),
-  option('editor', 'PDF · Match editor'), ...themes.map(t => option(t.id, `PDF · ${t.name}`)));
+$('pdfThemeSelect').append(option('light', 'Classic Light'), option('classic', 'Classic invert'),
+  option('editor', 'Match editor'), ...themes.map(t => option(t.id, t.name)));
 
 // Map white paper to the palette background and black ink to its foreground.
 // Apply only to canvases: selection, search and SyncTeX overlays remain untouched.

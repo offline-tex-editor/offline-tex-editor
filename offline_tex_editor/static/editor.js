@@ -1,5 +1,5 @@
 // The source editor: CodeMirror, open documents and their tabs, saving, error and conflict marks, spell check.
-import { $, el, app, state, store, pkey, api, post, setStatus, baseName, debounce } from './util.js';
+import { $, el, app, state, store, pkey, api, post, setStatus, baseName, icon, debounce } from './util.js';
 import { toggleWrap } from './wrap.js';
 
 const TEX = /\.(tex|sty|cls|bib|bst|tikz|bbx|cbx|lbx|dtx|ins|ltx|cfg|def|clo)$/;
@@ -84,8 +84,8 @@ function renderTabs() {
   $('tabs').replaceChildren(...tabs.map(p => el('div', {
     className: 'tab' + (p === state.current ? ' on' : '') + (isDirty(p) ? ' mod' : ''), title: p, role: 'tab',
     dataset: { path: p }, onclick: () => openFile(p), onauxclick: e => { if (e.button === 1) closeTab(p); },
-  }, baseName(p), el('button', { className: 'x', title: 'Close', onclick: e => { e.stopPropagation(); closeTab(p); } },
-    el('span', {}, '×')))));
+  }, baseName(p), el('button', { className: 'x', title: 'Close', ariaLabel: `Close ${baseName(p)}`, onclick: e => { e.stopPropagation(); closeTab(p); } },
+    icon('x')))));
   $('tabs').querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 

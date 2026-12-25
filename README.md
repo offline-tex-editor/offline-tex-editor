@@ -181,11 +181,13 @@ TeX installation, so reports are welcome.
   (UTF-8 or Latin-1) and line endings (LF or CRLF) are kept as they are
 
 **Appearance**
-- Choose System, Light, or 37 bundled dark editor palettes in the top bar, including VS Code–inspired
+- Text sizes to suit your eyes, in ⚙: **Text size** for the menus, panels and lists (Small to Larger), and
+  **Source text size** for the text you write
+- Choose System, Light, or 37 bundled dark editor palettes in the ⚙ menu, including VS Code–inspired
   Catppuccin, Tokyo Night, Dracula, Nord, GitHub, Gruvbox, Monokai, and more. Editor and PDF palettes are
   saved independently and work fully offline. Eight warm light palettes are also available: Warm Linen,
-  Sandstone, Parchment, Latte, Ivory, Solarized Light, Rosé Pine Dawn, and Everforest Light. The ◐ button returns
-  to your last chosen dark palette
+  Sandstone, Parchment, Latte, Ivory, Solarized Light, Rosé Pine Dawn, and Everforest Light. The ◐ button in
+  the top bar switches between your last light and dark palettes
 
 **AI assistance (optional, when you ask)**
 - Rewrite a selection, make a custom edit, explain LaTeX, or fix compile errors and warnings (**Fix with AI** next to
@@ -248,9 +250,9 @@ TeX installation, so reports are welcome.
   Editor and PDF tabs without losing unsaved edits or scroll positions
 - Preview that keeps its scroll position and zoom across recompiles; page navigation
 - Zoom the PDF, not the whole page: pinch on a touchpad or touch screen, or Ctrl/Cmd+scroll, with the pointer on the
-  PDF; the spot under the pointer stays in place. − and + in the top bar step from 25% to 400%, and the percentage
+  PDF; the spot under the pointer stays in place. − and + above the PDF step from 25% to 400%, and the percentage
   between them fits the page width again
-- Dark PDF pages: use the document icon in the top bar to toggle, and the adjacent selector to choose from
+- Dark PDF pages: use the half-dark page icon above the PDF to toggle, and **PDF page theme** in ⚙ to choose from
   37 dark and eight warm beige palettes, Classic Light, classic inversion, or Match editor. Pictures are recolored
   too; downloaded PDFs are unchanged
 - Find in the PDF (Ctrl/Cmd+F when the editor is not focused): finds words split by ligatures, line breaks and

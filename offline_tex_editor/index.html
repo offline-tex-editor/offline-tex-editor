@@ -11,98 +11,114 @@
 <link rel="stylesheet" href="static/setup.css">
 </head>
 <body>
-<!-- Icons, drawn as 24×24 line art: <svg class="ic"><use href="#i-name"/></svg>, or icon('name') in the scripts -->
+<!-- Icons: 24×24 line art, closed shapes with a light tint of the line's color.
+     <svg class="ic"><use href="#i-name"/></svg>, or icon('name') in the scripts -->
 <svg width="0" height="0" style="position: absolute" aria-hidden="true"><defs>
-  <symbol id="i-files" viewBox="0 0 24 24"><path d="M9 3h6.5L20 7.5V16a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M15 3v5h5"/><path d="M4 8v11a2 2 0 0 0 2 2h9"/></symbol>
-  <symbol id="i-outline" viewBox="0 0 24 24"><path d="M15.5 5.6C15 4.3 13.7 3.5 12 3.5c-2 0-3.5 1.1-3.5 2.7 0 3.6 7.5 3 7.5 7.1 0 1.2-.8 2.1-2 2.6"/><path d="M8.5 18.4c.5 1.3 1.8 2.1 3.5 2.1 2 0 3.5-1.1 3.5-2.7 0-3.6-7.5-3-7.5-7.1 0-1.2.8-2.1 2-2.6"/></symbol>
-  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.8-4.8"/></symbol>
-  <symbol id="i-git" viewBox="0 0 24 24"><circle cx="6.5" cy="5.5" r="2.25"/><circle cx="6.5" cy="18.5" r="2.25"/><circle cx="17.5" cy="7.5" r="2.25"/><path d="M6.5 7.75v8.5"/><path d="M17.5 9.75c0 3.6-2.6 5-6 5.4-2 .2-3.6.6-4.2 1.3"/></symbol>
-  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7.5 19h10a4 4 0 0 0 .5-7.97A6 6 0 0 0 6.4 10.1 4.5 4.5 0 0 0 7.5 19z"/><path d="m9.5 13.5 2.5-2.5 2.5 2.5M12 11v5.5"/></symbol>
-  <symbol id="i-file" viewBox="0 0 24 24"><path d="M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M14 3v5h5"/></symbol>
-  <symbol id="i-tex" viewBox="0 0 24 24"><path d="M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M14 3v5h5"/><path d="M8.5 13h7M8.5 16.5h4.5"/></symbol>
-  <symbol id="i-bib" viewBox="0 0 24 24"><path d="M5 5.5A2.5 2.5 0 0 1 7.5 3H19v14H7.5A2.5 2.5 0 0 0 5 19.5z"/><path d="M5 19.5A1.5 1.5 0 0 0 6.5 21H19v-4"/><path d="M9 7.5h6"/></symbol>
-  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m20.5 15.5-4.5-4.5-9.5 8.5"/></symbol>
-  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7a2 2 0 0 1 2-2h3.8l2.2 2.5h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-files" viewBox="0 0 24 24"><path fill="currentColor" fill-opacity=".15" d="M10 3h6l4 4v8.5a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M15.5 3v4.5H20"/><path d="M4 7.5V19a2 2 0 0 0 2 2h9"/></symbol>
+  <symbol id="i-outline" viewBox="0 0 24 24"><path d="M4 5h16M10.5 12H20M10.5 19H20"/><path d="M5.5 9v8a2 2 0 0 0 2 2M5.5 10a2 2 0 0 0 2 2"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle fill="currentColor" fill-opacity=".15" cx="10.5" cy="10.5" r="6.5"/><path d="m20.5 20.5-5.3-5.3"/></symbol>
+  <symbol id="i-git" viewBox="0 0 24 24"><circle fill="currentColor" fill-opacity=".15" cx="6.5" cy="5.5" r="2.5"/><circle fill="currentColor" fill-opacity=".15" cx="6.5" cy="18.5" r="2.5"/><circle fill="currentColor" fill-opacity=".15" cx="17.5" cy="7.5" r="2.5"/><path d="M6.5 8v8"/><path d="M17.5 10c0 3.4-2.6 4.8-6 5.2-2.2.3-3.8.7-4.4 1.2"/></symbol>
+  <symbol id="i-history" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.5-5.8"/><path d="M4 3.8V8h4.2"/><path d="M12 7.5v4.8l3.2 2"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path fill="currentColor" fill-opacity=".15" d="M7.3 19.5h10.2a4.3 4.3 0 0 0 .6-8.55A6.3 6.3 0 0 0 6 10.1a4.8 4.8 0 0 0 1.3 9.4z"/><path d="m9.3 13.7 2.7-2.7 2.7 2.7M12 11.2v5.3"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3.5V15M7.3 10.5 12 15.2l4.7-4.7"/><path d="M4 15v3.5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V15"/></symbol>
+  <symbol id="i-comment" viewBox="0 0 24 24"><path fill="currentColor" fill-opacity=".15" d="M5 4.5h14a2 2 0 0 1 2 2V15a2 2 0 0 1-2 2h-8l-4.5 3.7V17H5a2 2 0 0 1-2-2V6.5a2 2 0 0 1 2-2z"/><path d="M7.5 9h9M7.5 12.5h5.5"/></symbol>
+  <symbol id="i-ai" viewBox="0 0 24 24"><path fill="currentColor" fill-opacity=".15" d="M10 4.5 12 10l5.5 2-5.5 2-2 5.5L8 14l-5.5-2L8 10z"/><path d="M18.5 3v4.5M16.25 5.25h4.5M19 17v3.5M17.25 18.75h3.5"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path fill="currentColor" fill-opacity=".15" d="M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M14 3v5h5"/></symbol>
+  <symbol id="i-tex" viewBox="0 0 24 24"><path fill="currentColor" fill-opacity=".15" d="M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M14 3v5h5"/><path d="M8.5 12.5h7M12 12.5v5"/></symbol>
+  <symbol id="i-bib" viewBox="0 0 24 24"><path fill="currentColor" fill-opacity=".15" d="M5 5.5A2.5 2.5 0 0 1 7.5 3H19v14H7.5A2.5 2.5 0 0 0 5 19.5z"/><path d="M5 19.5A1.5 1.5 0 0 0 6.5 21H19v-4"/><path d="M9 7.5h6M9 11h4"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect fill="currentColor" fill-opacity=".15" x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m20.5 15.5-4.5-4.5-8.5 8.5"/></symbol>
+  <symbol id="i-pdf" viewBox="0 0 24 24"><path fill="currentColor" fill-opacity=".15" d="M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M14 3v5h5"/><path d="M8.5 12.5h7M8.5 15h7M8.5 17.5h4"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path fill="currentColor" fill-opacity=".15" d="M3 7a2 2 0 0 1 2-2h4l2.2 2.5H19a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-folder-open" viewBox="0 0 24 24"><path d="M3 17V7a2 2 0 0 1 2-2h4l2.2 2.5H17a2 2 0 0 1 2 2V11"/><path fill="currentColor" fill-opacity=".15" d="M6.3 11h14a1 1 0 0 1 .95 1.3l-1.8 5.3a2 2 0 0 1-1.9 1.4H4.7a1.5 1.5 0 0 1-1.42-2z"/></symbol>
+  <symbol id="i-file-plus" viewBox="0 0 24 24"><path fill="currentColor" fill-opacity=".15" d="M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M14 3v5h5"/><path d="M12 11.5v6M9 14.5h6"/></symbol>
+  <symbol id="i-folder-plus" viewBox="0 0 24 24"><path fill="currentColor" fill-opacity=".15" d="M3 7a2 2 0 0 1 2-2h4l2.2 2.5H19a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10.5v5.5M9.25 13.25h5.5"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V3.5M7.3 8.2 12 3.5l4.7 4.7"/><path d="M4 15v3.5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V15"/></symbol>
+  <symbol id="i-save" viewBox="0 0 24 24"><path fill="currentColor" fill-opacity=".15" d="M5 3.5h11.2l4.3 4.3V18.5a2 2 0 0 1-2 2H5.5a2 2 0 0 1-2-2V5A1.5 1.5 0 0 1 5 3.5z"/><path d="M7.5 3.5V8h7V3.5M7 20.5V14h10v6.5"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" d="M8 5.2v13.6L18.8 12z"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect fill="currentColor" x="6.5" y="6.5" width="11" height="11" rx="1.5"/></symbol>
+  <symbol id="i-diff" viewBox="0 0 24 24"><path fill="currentColor" fill-opacity=".15" d="M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M14 3v5h5"/><path d="M12 9.8v4.6M9.7 12.1h4.6M9.7 17.3h4.6"/></symbol>
+  <symbol id="i-sync" viewBox="0 0 24 24"><path d="M3 13h9M8.5 9.5 12 13l-3.5 3.5"/><path d="M7 6V5a2 2 0 0 1 2-2h6l5 5v11a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-.5"/><path d="M15 3v5h5"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path fill="currentColor" fill-opacity=".15" d="M10.4 5.3L10.6 2.9L13.4 2.9L13.6 5.3L15.6 6.1L17.5 4.6L19.4 6.5L17.9 8.4L18.7 10.4L21.1 10.6L21.1 13.4L18.7 13.6L17.9 15.6L19.4 17.5L17.5 19.4L15.6 17.9L13.6 18.7L13.4 21.1L10.6 21.1L10.4 18.7L8.4 17.9L6.5 19.4L4.6 17.5L6.1 15.6L5.3 13.6L2.9 13.4L2.9 10.6L5.3 10.4L6.1 8.4L4.6 6.5L6.5 4.6L8.4 6.1z"/><circle cx="12" cy="12" r="2.9"/></symbol>
+  <symbol id="i-contrast" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path fill="currentColor" d="M12 3.5a8.5 8.5 0 0 1 0 17z"/></symbol>
+  <symbol id="i-page-dark" viewBox="0 0 24 24"><path d="M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path fill="currentColor" d="M12 3h2l5 5v11a2 2 0 0 1-2 2h-5z"/></symbol>
   <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6"/></symbol>
-  <symbol id="i-file-plus" viewBox="0 0 24 24"><path d="M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M14 3v5h5"/><path d="M12 11.5v6M9 14.5h6"/></symbol>
-  <symbol id="i-folder-plus" viewBox="0 0 24 24"><path d="M3.5 7a2 2 0 0 1 2-2h3.8l2.2 2.5h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M12 10.5v5.5M9.25 13.25h5.5"/></symbol>
-  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5"/><path d="M4.5 14.5V18a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3.5"/></symbol>
-  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5"/><path d="M4.5 14.5V18a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3.5"/></symbol>
-  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M15 5.5 18.5 9M16.6 3.9a2.1 2.1 0 0 1 3 3L8.5 18l-4 1 1-4z"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5.5M6.5 11 12 5.5l5.5 5.5"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v13.5M6.5 13l5.5 5.5 5.5-5.5"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path fill="currentColor" fill-opacity=".15" d="M16.6 3.9a2.1 2.1 0 0 1 3 3L8.5 18l-4 1 1-4z"/><path d="M14.8 5.7 17.8 8.7"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
-  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
-  <symbol id="i-comment" viewBox="0 0 24 24"><path d="M4.5 5.5h15a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H10l-4.5 3.5V16.5h-1a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1z"/><path d="M8 9.5h8M8 12.5h5"/></symbol>
-  <symbol id="i-ai" viewBox="0 0 24 24"><path d="M9 3.5 10.7 8l4.8 1.7-4.8 1.7L9 16l-1.7-4.6L2.5 9.7 7.3 8z"/><path d="m18 12.5 1.2 3.1 3.3 1.2-3.3 1.2L18 21l-1.2-3-3.3-1.2 3.3-1.2zM17 3v4M15 5h4"/></symbol>
-  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M10 11v6M14 11v6"/><path d="m6.5 7 .9 12.1a2 2 0 0 0 2 1.9h5.2a2 2 0 0 0 2-1.9L17.5 7M9.5 7V4.5h5V7"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="m6.5 6.5 11 11M17.5 6.5l-11 11"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path fill="currentColor" fill-opacity=".15" d="m6.3 7 .9 12.1a2 2 0 0 0 2 1.9h5.6a2 2 0 0 0 2-1.9L17.7 7z"/><path d="M4 7h16M10 11v6M14 11v6M9 7V4.3h6V7"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
-  <symbol id="i-history" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.3-5.4"/><path d="M4.5 4.5V8H8"/><path d="M12 8v4.3l2.8 1.8"/></symbol>
   <symbol id="i-more" viewBox="0 0 24 24"><path d="M12 5.5h.01M12 12h.01M12 18.5h.01" stroke-width="3"/></symbol>
-  <symbol id="i-tag" viewBox="0 0 24 24"><path d="M3.5 12.2V4.5a1 1 0 0 1 1-1h7.7l8.3 8.3a1.5 1.5 0 0 1 0 2.1l-6.6 6.6a1.5 1.5 0 0 1-2.1 0z"/><path d="M8 8h.01" stroke-width="3"/></symbol>
-  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.4-5.5"/><path d="M19.5 3.5v4h-4"/></symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24"><path fill="currentColor" fill-opacity=".15" d="M3.5 12.2V4.5a1 1 0 0 1 1-1h7.7l8.3 8.3a1.5 1.5 0 0 1 0 2.1l-6.6 6.6a1.5 1.5 0 0 1-2.1 0z"/><path d="M8 8h.01" stroke-width="3"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.5-5.8"/><path d="M20 3.8V8h-4.2"/></symbol>
 </defs></svg>
 <header>
+  <img class="logo" src="static/brand.svg" width="24" height="24" alt="">
   <span class="title">Offline TeX Editor</span>
-  <a class="openProject" href="/welcome" title="Open or start another project">Open project…</a>
+  <a class="openProject" href="/welcome" title="Open or start another project"><svg class="ic" aria-hidden="true"><use href="#i-folder-open"/></svg><span class="lbl">Open project…</span></a>
   <span id="mainDoc" class="muted" title="Main document (change it in ⚙)"></span>
   <span class="spacer"></span>
   <span id="status">loading…</span>
   <label class="chk" title="Recompile after every save"><input type="checkbox" id="auto" checked> Auto-compile</label>
-  <button id="saveBtn" title="Ctrl/Cmd+S">Save</button>
-  <button id="syncBtn" title="Show the cursor position in the PDF (Ctrl/Cmd+J)">Sync → PDF</button>
-  <span id="pageNav" title="Current page (type a number and press Enter to jump)"><input id="pageNum" type="text" inputmode="numeric" value="–" aria-label="Page"> / <span id="pageCount">–</span></span>
-  <span id="zoomBar" role="group" aria-label="PDF zoom"><button id="zoomOut" title="Zoom out of the PDF (pinch, or Ctrl/Cmd+scroll, on the PDF)" aria-label="Zoom out">−</button><button id="zoomFit" title="PDF zoom: 100% fits the page width. Click to fit the width again">100%</button><button id="zoomIn" title="Zoom in on the PDF (pinch, or Ctrl/Cmd+scroll, on the PDF)" aria-label="Zoom in">+</button></span>
-  <button id="findBtn" title="Find in the PDF (Ctrl/Cmd+F when the editor is not focused)">Find</button>
-  <button id="changesBtn" title="Source changes in the latest compile that changed something">Changes</button>
-  <button id="toolsBtn" title="Settings and tools" aria-haspopup="dialog" aria-expanded="false">⚙</button>
-  <span class="appearanceControl" role="group" aria-label="Editor appearance">
-    <button id="themeBtn" title="Toggle light/dark" aria-label="Toggle dark editor theme">◐</button>
-    <select id="themeSelect" aria-label="Editor theme" title="Editor theme"></select>
-  </span>
-  <span class="appearanceControl" role="group" aria-label="PDF appearance">
-    <button id="pdfDarkBtn" title="Enable dark PDF pages" aria-label="Toggle PDF page theme" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-tex"/></svg></button>
-    <select id="pdfThemeSelect" aria-label="PDF page theme" title="PDF page theme"></select>
-  </span>
-  <button class="danger" id="stopBtn" title="Stop the running compile" hidden>Stop</button>
-  <button class="primary" id="compileBtn" title="Ctrl/Cmd+Enter">Recompile</button>
+  <button id="saveBtn" title="Save (Ctrl/Cmd+S)"><svg class="ic" aria-hidden="true"><use href="#i-save"/></svg><span class="lbl">Save</span></button>
+  <button class="danger" id="stopBtn" title="Stop the running compile" hidden><svg class="ic" aria-hidden="true"><use href="#i-stop"/></svg>Stop</button>
+  <button class="primary" id="compileBtn" title="Recompile (Ctrl/Cmd+Enter)"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg><span id="compileLabel">Recompile</span></button>
+  <button id="changesBtn" title="Source changes in the latest compile that changed something"><svg class="ic" aria-hidden="true"><use href="#i-diff"/></svg><span class="lbl">Changes</span></button>
+  <button id="themeBtn" class="square" title="Toggle light/dark (choose a theme in ⚙)" aria-label="Toggle dark editor theme"><svg class="ic" aria-hidden="true"><use href="#i-contrast"/></svg></button>
+  <button id="toolsBtn" class="square" title="Settings and tools" aria-label="Settings and tools" aria-haspopup="dialog" aria-expanded="false"><svg class="ic" aria-hidden="true"><use href="#i-settings"/></svg></button>
 </header>
 
 <div id="tools" class="popover" role="dialog" aria-label="Settings and tools" hidden>
-  <label class="field">Main document <select id="mainSelect"></select></label>
-  <div class="note" id="engineNote"></div>
-  <label class="field">Compile only <select id="onlySelect"></select></label>
-  <label class="chk" title="Images are drawn as empty boxes, which makes compiling much faster"><input type="checkbox" id="draftChk"> Fast draft compile (images as boxes)</label>
-  <label class="chk"><input type="checkbox" id="spellChk"> Spell check (your browser's dictionary)</label>
-  <label class="chk" title="Grammar and spelling suggestions from the offline grammar checker, in a Grammar panel"><input type="checkbox" id="grammarChk"> Check grammar on this computer</label>
-  <div class="note" id="grammarNote"></div>
-  <label class="chk" title="Shows the formula at the cursor as it will look, with your own \newcommand macros"><input type="checkbox" id="mathChk"> Preview math at the cursor</label>
-
-  <label class="chk"><input type="checkbox" id="pdfDarkChk"> Dark PDF pages</label>
-  <div class="note" id="pdfDarkNote">Light text on dark pages, in the preview only: pictures are inverted too, and downloaded PDFs are not changed.</div>
-  <label class="chk" title="Lets this project run programs on your computer when it compiles"><input type="checkbox" id="shellChk"> Allow shell escape for this project</label>
-  <div class="note" id="shellNote"></div>
-  <hr>
-  <div class="row"><button id="wcBtn">Count words</button><span class="muted" id="wcNote"></span></div>
-  <div id="wcOut"></div>
-  <hr>
-  <div class="row"><button id="quitBtn" title="Save all files, also in the editor's other tabs, and stop the editor (it runs on this computer until you quit)">Quit the editor</button></div>
-  <hr>
-  <div class="keys">
-    <kbd>Ctrl/Cmd+S</kbd><span>Save</span>
-    <kbd>Ctrl/Cmd+Enter</kbd><span>Recompile</span>
-    <kbd>Ctrl/Cmd+J</kbd><span>Show the cursor position in the PDF</span>
-    <kbd>Double-click PDF</kbd><span>Jump to the source</span>
-    <kbd>Pinch, Ctrl/Cmd+scroll</kbd><span>Zoom the PDF, with the pointer on it</span>
-    <kbd>Ctrl/Cmd+= / − / 0</kbd><span>Zoom the PDF in, out, to fit (not while you type)</span>
-    <kbd>Ctrl+Space</kbd><span>Complete commands, \ref and \cite keys</span>
-    <kbd>Ctrl/Cmd+/</kbd><span>Comment or uncomment lines</span>
-    <kbd>Ctrl/Cmd+B, Ctrl/Cmd+I</kbd><span>Bold or italic (\textbf, \textit); again to undo it</span>
-    <kbd>Ctrl/Cmd+F</kbd><span>Find in this file (in the PDF when the editor is not focused)</span>
-    <kbd>Ctrl+H, Cmd+Option+F</kbd><span>Find and replace in this file</span>
-    <kbd>Enter, Shift+Enter</kbd><span>Next and previous match (also F3, Ctrl/Cmd+G)</span>
-    <kbd>Ctrl/Cmd+Shift+F</kbd><span>Search and replace in all files</span>
-    <kbd>Ctrl/Cmd+Alt+M</kbd><span>Comment on the selected text</span>
-  </div>
+  <section>
+    <h3>Document</h3>
+    <label class="field">Main document <select id="mainSelect"></select></label>
+    <div class="note" id="engineNote"></div>
+    <label class="field">Compile only <select id="onlySelect"></select></label>
+    <label class="chk" title="Images are drawn as empty boxes, which makes compiling much faster"><input type="checkbox" id="draftChk"> Fast draft compile (images as boxes)</label>
+    <label class="chk" title="Lets this project run programs on your computer when it compiles"><input type="checkbox" id="shellChk"> Allow shell escape for this project</label>
+    <div class="note" id="shellNote"></div>
+    <div class="row"><button id="wcBtn">Count words</button><span class="muted" id="wcNote"></span></div>
+    <div id="wcOut"></div>
+  </section>
+  <section>
+    <h3>Appearance</h3>
+    <label class="field">Text size <select id="textSizeSelect" title="Menus, panels, lists and the log"></select></label>
+    <div class="field" role="group" aria-label="Source text size">Source text size
+      <span class="stepper"><button id="sourceSmaller" title="Smaller source text" aria-label="Smaller source text"><svg class="ic" aria-hidden="true"><use href="#i-minus"/></svg></button><output id="sourceSize" aria-live="polite"></output><button id="sourceLarger" title="Larger source text" aria-label="Larger source text"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg></button></span></div>
+    <label class="field">Editor theme <select id="themeSelect"></select></label>
+    <label class="field">PDF page theme <select id="pdfThemeSelect"></select></label>
+    <label class="chk"><input type="checkbox" id="pdfDarkChk"> Dark PDF pages</label>
+    <div class="note" id="pdfDarkNote">Light text on dark pages, in the preview only: pictures are inverted too, and downloaded PDFs are not changed.</div>
+  </section>
+  <section>
+    <h3>Writing help</h3>
+    <label class="chk"><input type="checkbox" id="spellChk"> Spell check (your browser's dictionary)</label>
+    <label class="chk" title="Grammar and spelling suggestions from the offline grammar checker, in a Grammar panel"><input type="checkbox" id="grammarChk"> Check grammar on this computer</label>
+    <div class="note" id="grammarNote"></div>
+    <label class="chk" title="Shows the formula at the cursor as it will look, with your own \newcommand macros"><input type="checkbox" id="mathChk"> Preview math at the cursor</label>
+  </section>
+  <section>
+    <h3>Keyboard shortcuts</h3>
+    <div class="keys">
+      <kbd>Ctrl/Cmd+S</kbd><span>Save</span>
+      <kbd>Ctrl/Cmd+Enter</kbd><span>Recompile</span>
+      <kbd>Ctrl/Cmd+J</kbd><span>Show the cursor position in the PDF</span>
+      <kbd>Double-click PDF</kbd><span>Jump to the source</span>
+      <kbd>Pinch, Ctrl/Cmd+scroll</kbd><span>Zoom the PDF, with the pointer on it</span>
+      <kbd>Ctrl/Cmd+= / − / 0</kbd><span>Zoom the PDF in, out, to fit (not while you type)</span>
+      <kbd>Ctrl+Space</kbd><span>Complete commands, \ref and \cite keys</span>
+      <kbd>Ctrl/Cmd+/</kbd><span>Comment or uncomment lines</span>
+      <kbd>Ctrl/Cmd+B, Ctrl/Cmd+I</kbd><span>Bold or italic (\textbf, \textit); again to undo it</span>
+      <kbd>Ctrl/Cmd+F</kbd><span>Find in this file (in the PDF when the editor is not focused)</span>
+      <kbd>Ctrl+H, Cmd+Option+F</kbd><span>Find and replace in this file</span>
+      <kbd>Enter, Shift+Enter</kbd><span>Next and previous match (also F3, Ctrl/Cmd+G)</span>
+      <kbd>Ctrl/Cmd+Shift+F</kbd><span>Search and replace in all files</span>
+      <kbd>Ctrl/Cmd+Alt+M</kbd><span>Comment on the selected text</span>
+    </div>
+  </section>
+  <section><button id="quitBtn" title="Save all files, also in the editor's other tabs, and stop the editor (it runs on this computer until you quit)">Quit the editor</button></section>
 </div>
 
 <main>
@@ -127,7 +143,7 @@
       </div>
       <div class="field-ic"><svg class="ic"><use href="#i-search"/></svg><input id="filter" placeholder="Filter files" autocomplete="off" aria-label="Filter files"></div>
       <div id="fsForm" hidden><input id="fsInput" autocomplete="off" spellcheck="false"><div id="fsHint"></div></div>
-      <div id="selBar" hidden><span id="selCount"></span><span id="selActs"><button id="selDownload" title="Download the selected files and folders as a .zip">Download</button><button id="selDelete" title="Delete the selected files and folders (they go to build/.editor-trash)">Delete</button><button class="link" id="selClear" title="Clear the selection" aria-label="Clear the selection">✕</button></span></div>
+      <div id="selBar" hidden><span id="selCount"></span><span id="selActs"><button id="selDownload" title="Download the selected files and folders as a .zip">Download</button><button id="selDelete" title="Delete the selected files and folders (they go to build/.editor-trash)">Delete</button><button class="link" id="selClear" title="Clear the selection" aria-label="Clear the selection"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></span></div>
       <div class="scroll" id="files"></div>
     </div>
     <div id="outlinePane" class="pane" role="tabpanel" aria-label="Outline" hidden>
@@ -268,6 +284,13 @@
         <button id="editorViewTab" type="button" role="tab" aria-controls="editorWrap" aria-selected="true">Editor</button>
         <button id="pdfViewTab" type="button" role="tab" aria-controls="pdfPane" aria-selected="false" tabindex="-1">PDF</button>
       </div>
+      <div id="pdfTools" role="group" aria-label="PDF tools">
+        <button id="syncBtn" title="Show the cursor position in the PDF (Ctrl/Cmd+J)"><svg class="ic" aria-hidden="true"><use href="#i-sync"/></svg><span class="lbl">Sync → PDF</span></button>
+        <span id="pageNav" title="Current page (type a number and press Enter to jump)"><input id="pageNum" type="text" inputmode="numeric" value="–" aria-label="Page"> / <span id="pageCount">–</span></span>
+        <span id="zoomBar" role="group" aria-label="PDF zoom"><button id="zoomOut" title="Zoom out of the PDF (pinch, or Ctrl/Cmd+scroll, on the PDF)" aria-label="Zoom out"><svg class="ic" aria-hidden="true"><use href="#i-minus"/></svg></button><button id="zoomFit" title="PDF zoom: 100% fits the page width. Click to fit the width again">100%</button><button id="zoomIn" title="Zoom in on the PDF (pinch, or Ctrl/Cmd+scroll, on the PDF)" aria-label="Zoom in"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg></button></span>
+        <button id="findBtn" title="Find in the PDF (Ctrl/Cmd+F when the editor is not focused)"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><span class="lbl">Find</span></button>
+        <button id="pdfDarkBtn" class="square" title="Enable dark PDF pages" aria-label="Toggle PDF page theme" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-page-dark"/></svg></button>
+      </div>
     </div>
     <div id="workPanes">
       <section id="editorWrap" aria-label="Editor">
@@ -288,15 +311,15 @@
         </div>
         <div id="findBar" role="search" aria-label="Find and replace in this file" hidden>
           <div class="fb-row">
-            <button id="fbToggle" class="link" title="Show replace (Ctrl+H, Cmd+Option+F on a Mac)" aria-expanded="false">▸</button>
+            <button id="fbToggle" class="link" title="Show replace (Ctrl+H, Cmd+Option+F on a Mac)" aria-expanded="false"><svg class="ic" aria-hidden="true"><use href="#i-chevron"/></svg></button>
             <input id="fbFind" placeholder="Find in this file" aria-label="Find" autocomplete="off" spellcheck="false">
-            <label class="fb-opt" title="Match case"><input type="checkbox" id="fbCase"> Aa</label>
-            <label class="fb-opt" title="Whole words"><input type="checkbox" id="fbWord"> Word</label>
-            <label class="fb-opt" title="Regular expression; $1 in the replacement inserts a group"><input type="checkbox" id="fbRegex"> .*</label>
+            <label class="tog" title="Match case"><input type="checkbox" id="fbCase"> Aa</label>
+            <label class="tog" title="Whole words"><input type="checkbox" id="fbWord"> Word</label>
+            <label class="tog" title="Regular expression; $1 in the replacement inserts a group"><input type="checkbox" id="fbRegex"> .*</label>
             <span id="fbCount" aria-live="polite"></span>
-            <button id="fbPrev" title="Previous match (Shift+Enter)">↑</button><button id="fbNext" title="Next match (Enter)">↓</button>
+            <button id="fbPrev" class="square" title="Previous match (Shift+Enter)" aria-label="Previous match"><svg class="ic" aria-hidden="true"><use href="#i-up"/></svg></button><button id="fbNext" class="square" title="Next match (Enter)" aria-label="Next match"><svg class="ic" aria-hidden="true"><use href="#i-down"/></svg></button>
             <button id="fbAll" title="Search all files for this">All files</button>
-            <button id="fbClose" class="link" title="Close (Esc)">×</button>
+            <button id="fbClose" class="link" title="Close (Esc)" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
           </div>
           <div class="fb-row" id="fbReplaceRow" hidden>
             <span class="fb-indent"></span>
@@ -334,7 +357,7 @@
         <div id="pdfFind" hidden role="search">
           <input id="findInput" type="text" placeholder="Find in PDF" autocomplete="off" spellcheck="false" aria-label="Find in PDF">
           <span id="findCount" aria-live="polite"></span>
-          <button id="findPrev" title="Previous match (Shift+Enter)">↑</button><button id="findNext" title="Next match (Enter)">↓</button><button id="findClose" title="Close (Esc)">×</button>
+          <button id="findPrev" class="square" title="Previous match (Shift+Enter)" aria-label="Previous match"><svg class="ic" aria-hidden="true"><use href="#i-up"/></svg></button><button id="findNext" class="square" title="Next match (Enter)" aria-label="Next match"><svg class="ic" aria-hidden="true"><use href="#i-down"/></svg></button><button id="findClose" class="link" title="Close (Esc)" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
         </div>
         <section id="texSetup" class="texSetup" aria-label="Install TeX" hidden></section>
         <div id="pdfWrap" title="Double-click to jump to the source"><div id="pdf"><div id="pdfEmpty">No PDF yet.</div></div></div>
@@ -343,8 +366,7 @@
   </section>
 </main>
 <footer>
-  <div class="bar" id="logBar"><span>Logs</span><b class="e" id="nErr">0 errors</b><b class="w" id="nWarn">0 warnings</b>
-    <span id="logHint" class="muted">click to expand</span></div>
+  <button class="bar" id="logBar" title="Show or hide the log" aria-expanded="false" aria-controls="log"><svg class="ic" aria-hidden="true"><use href="#i-chevron"/></svg><span>Logs</span><b class="none" id="nErr">0 errors</b><b class="none" id="nWarn">0 warnings</b></button>
   <div id="log"></div>
 </footer>
 

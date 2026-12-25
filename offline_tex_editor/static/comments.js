@@ -290,7 +290,7 @@ function cancelDraft() {
 
 function renderDraft() {
   const pos = draft.mark.find();
-  $('reviewDraft').replaceChildren(
+  $('reviewDraft').replaceChildren(...[   // without the parts that do not apply: a null would be shown as text
     el('div', { className: 'rvWhere' }, `${draft.path}:${pos ? pos.from.line + 1 : '?'}`),
     draft.pdf ? el('div', { className: 'rvMeta' }, `From the PDF, page ${draft.pdf.page}: “${short(draft.pdf.text)}”`) : null,
     draft.pdf?.whole_line ? el('div', { className: 'rvNote' }, 'These words are not in the source as written (math, a ' +
@@ -301,7 +301,7 @@ function renderDraft() {
                      onkeydown: e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submitDraft(); }
                                        else if (e.key === 'Escape') { e.preventDefault(); cancelDraft(); cm.focus(); } } }),
     el('div', { className: 'rvActions' }, el('button', { className: 'primary', onclick: submitDraft }, 'Comment'),
-      el('button', { onclick: () => { cancelDraft(); cm.focus(); } }, 'Cancel')));
+      el('button', { onclick: () => { cancelDraft(); cm.focus(); } }, 'Cancel'))].filter(Boolean));
   $('reviewDraft').hidden = false;
 }
 
@@ -367,7 +367,7 @@ function resolveButton(t) {
 function commentRow(c, onDelete) {
   return el('div', { className: 'rvComment' },
     el('div', { className: 'rvMeta' }, avatar(c.author), el('b', {}, c.author), el('time', { dateTime: c.time }, when(c.time)),
-      onDelete ? el('button', { className: 'link', title: 'Delete this comment', onclick: e => onDelete(e.currentTarget) }, '×') : null),
+      onDelete ? el('button', { className: 'link', title: 'Delete this comment', onclick: e => onDelete(e.currentTarget) }, icon('x')) : null),
     el('div', { className: 'rvText' }, c.text));
 }
 

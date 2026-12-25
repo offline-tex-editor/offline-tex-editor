@@ -75,7 +75,7 @@ function render() {
     const restored = e.restored ? el('div', { className: 'heNote' }, `Restored to the version of ${shortTime(e.restored.time)}`) : null;
     const labels = e.labels.map(l => el('span', { className: 'hlabel', title: `${l.author ? l.author + ', ' : ''}${fullTime(l.time)}` },
       icon('tag'), l.name, attrs(el('button', { className: 'link', title: 'Delete this label',
-        onclick: ev => { ev.stopPropagation(); unlabel(l); } }, '×'), { 'aria-label': `Delete the label ${l.name}` })));
+        onclick: ev => { ev.stopPropagation(); unlabel(l); } }, icon('x')), { 'aria-label': `Delete the label ${l.name}` })));
     const row = el('div', { className: 'he' + (i >= lo && i <= hi && lo >= 0 ? (lo === hi || i === lo || i === hi ? ' on' : ' in') : ''),
                             tabIndex: 0, dataset: { id: e.id },
                             onclick: ev => pick(e.id, ev.shiftKey),

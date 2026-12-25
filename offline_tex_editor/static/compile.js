@@ -7,7 +7,7 @@ let queued = false;   // a save arrived while a compile was running: compile onc
 function running(on) {
   $('stopBtn').hidden = !on;
   $('compileBtn').disabled = on;
-  $('compileBtn').textContent = on ? 'Compiling…' : 'Recompile';
+  $('compileLabel').textContent = on ? 'Compiling…' : 'Recompile';
 }
 
 export async function compile() {
@@ -28,12 +28,14 @@ async function stop() {
 }
 
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+// Colored only when there is something to look at.
+const count = (b, n, word, cls) => { b.textContent = plural(n, word); b.className = n ? cls : 'none'; };
 const where = e => e.file ? `${e.file}${e.line ? ':' + e.line : ''}` : '';
 
 export function showResult(r) {
   state.lastResult = r;
   const errors = r.errors || [], warnings = r.warnings || [];
-  $('nErr').textContent = plural(errors.length, 'error'); $('nWarn').textContent = plural(warnings.length, 'warning');
+  count($('nErr'), errors.length, 'error', 'e'); count($('nWarn'), warnings.length, 'warning', 'w');
   const engine = r.engine ? `${r.engine}${r.engine_source && r.engine_source !== 'default' ? ` (from ${r.engine_source})` : ''}`
                           : 'engine chosen by latexmkrc';
   if (r.stopped) setStatus('compile stopped', 'err');
@@ -65,7 +67,7 @@ export function showResult(r) {
 
 function openLog(open) {
   $('log').classList.toggle('open', open);
-  $('logHint').textContent = open ? 'click to collapse' : 'click to expand';
+  $('logBar').setAttribute('aria-expanded', String(open));
 }
 $('logBar').onclick = () => openLog(!$('log').classList.contains('open'));
 $('compileBtn').onclick = () => compile();

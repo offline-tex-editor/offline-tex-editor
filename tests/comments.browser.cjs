@@ -63,6 +63,7 @@ const { chromium } = require('playwright');
     await select('Gaussian integral');
     await page.keyboard.press('Control+Alt+m');
     await wait(() => !document.querySelector('#reviewDraft').hidden && document.activeElement?.id === 'reviewText');
+    assert.doesNotMatch(await page.locator('#reviewDraft').textContent(), /null/);   // parts left out are not written out
     assert.match(await page.locator('#reviewDraft blockquote').textContent(), /^Gaussian integral$/);
     await page.keyboard.type('Name the integral it is?');
     await page.keyboard.press('Control+Enter');
@@ -219,7 +220,11 @@ const { chromium } = require('playwright');
     await wait(() => document.querySelectorAll('#reviewList .rvThread').length === 2);
     assert.equal(await page.getByLabel('Your name').inputValue(), 'Ada');   // kept in this browser
     const ours = page.locator('#reviewList .rvThread', { hasText: 'Name the integral' });
-    await ours.locator('.rvComment', { hasText: 'The Gaussian, yes.' }).locator('button').click();
+    const erase = ours.locator('.rvComment', { hasText: 'The Gaussian, yes.' }).locator('button');
+    await erase.click(); assert.equal(await erase.textContent(), 'Delete?');
+    await wait(() => ![...document.querySelectorAll('#reviewList .rvComment button')].some(b => b.textContent));   // no second click
+    assert.equal(await erase.locator('use').getAttribute('href'), '#i-x');
+    await erase.click();
     await ours.locator('.rvComment', { hasText: 'The Gaussian, yes.' }).locator('button').click();   // confirm
     await wait(() => !/The Gaussian, yes\./.test(document.querySelector('#reviewList').textContent));
     const bin = page.locator('#reviewList .rvThread', { hasText: 'Small is fine.' }).locator('button[aria-label="Delete the thread"]');

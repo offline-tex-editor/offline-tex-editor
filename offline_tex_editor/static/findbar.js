@@ -105,7 +105,6 @@ function replaceAll() {
 
 function showReplace(on) {
   $('fbReplaceRow').hidden = !on;
-  $('fbToggle').textContent = on ? '▾' : '▸';
   $('fbToggle').setAttribute('aria-expanded', String(on));
   $('fbToggle').title = on ? 'Hide replace' : 'Show replace (Ctrl+H, Cmd+Option+F on a Mac)';
 }

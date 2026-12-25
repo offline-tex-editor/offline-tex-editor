@@ -26,7 +26,7 @@ body { min-width: 320px; margin: 0; background: var(--bg); color: var(--ink); }
 button, input, select { font: inherit; color: inherit; }
 button, a, input, select { -webkit-tap-highlight-color: transparent; }
 button { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 42px; padding: 10px 16px;
-  border: 1px solid var(--line); border-radius: 7px; background: var(--panel); cursor: pointer; font-size: 13px; font-weight: 600;
+  border: 1px solid var(--line); border-radius: 7px; background: var(--panel); cursor: pointer; font-size: 14px; font-weight: 600;
   transition: background .15s, border-color .15s; }
 button:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); }
 button:disabled { opacity: .5; cursor: default; }
@@ -47,10 +47,10 @@ a { color: var(--accent); }
 .brand img { flex: none; }
 .railHeading { margin: 42px 10px 18px; }
 .railHeading h2 { margin: 0 0 4px; font-size: 20px; letter-spacing: -.035em; font-weight: 650; }
-.railHeading p { margin: 0; color: var(--muted); font-size: 12px; }
+.railHeading p { margin: 0; color: var(--muted); font-size: 13px; }
 .projectActions { display: grid; gap: 5px; }
 .projectActions button { width: 100%; min-height: 44px; justify-content: flex-start; padding: 12px; gap: 12px;
-  background: transparent; border-color: transparent; font-size: 13px; font-weight: 500; }
+  background: transparent; border-color: transparent; font-size: 14px; font-weight: 500; }
 .projectActions .icon { width: 19px; height: 19px; color: var(--muted); }
 .projectActions button:hover:not(:disabled) { background: var(--accent-soft); border-color: transparent; }
 .projectActions .newProjectAction { margin-bottom: 9px; background: var(--button-bg); color: var(--button-ink); font-weight: 600;
@@ -59,28 +59,28 @@ a { color: var(--accent); }
 .projectActions .newProjectAction .icon { color: inherit; }
 .trailing { margin-left: auto; }
 .backEditor { display: flex; justify-content: space-between; align-items: center; margin: 0 0 8px; padding: 10px; border: 1px solid var(--line);
-  border-radius: 7px; text-decoration: none; font-size: 12px; }
+  border-radius: 7px; text-decoration: none; font-size: 13px; }
 .backEditor .icon { width: 16px; height: 16px; }
-.currentProject { margin: 0 0 12px; padding: 0 10px; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.currentProject { margin: 0 0 12px; padding: 0 10px; color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
 .recentSection { margin-top: 34px; padding-top: 24px; border-top: 1px solid var(--line); }
 .recentHeading { display: flex; align-items: center; justify-content: space-between; margin: 0 10px 13px; }
-.recentHeading h2 { margin: 0; color: var(--muted); font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: .09em; }
-.recentCount { padding: 1px 6px; border-radius: 4px; background: var(--accent-soft); color: var(--accent); font-size: 10px; }
+.recentHeading h2 { margin: 0; color: var(--muted); font-size: 12.5px; font-weight: 650; text-transform: uppercase; letter-spacing: .09em; }
+.recentCount { padding: 1px 6px; border-radius: 4px; background: var(--accent-soft); color: var(--accent); font-size: 12px; }
 .recentEmpty { padding: 21px 10px 28px; color: var(--muted); }
 .recentEmpty > .icon { width: 25px; height: 25px; margin-bottom: 9px; opacity: .75; stroke-width: 1.4; }
-.recentEmpty p { margin: 0; color: var(--ink); font-size: 12px; font-weight: 550; }
-.recentEmpty p span { display: block; margin-top: 4px; color: var(--muted); font-size: 11px; font-weight: 400; }
+.recentEmpty p { margin: 0; color: var(--ink); font-size: 13px; font-weight: 550; }
+.recentEmpty p span { display: block; margin-top: 4px; color: var(--muted); font-size: 12.5px; font-weight: 400; }
 .recentProjects { display: grid; gap: 3px; }
 .recentItem { justify-content: flex-start; min-width: 0; width: 100%; padding: 10px; gap: 10px; border-color: transparent; background: transparent; text-align: left; }
 .recentItem:hover:not(:disabled) { border-color: transparent; }
 .recentGlyph { display: inline-flex; color: var(--muted); }.recentGlyph .icon { width: 18px; height: 18px; }
 .recentText { display: grid; min-width: 0; }.recentName, .recentPath { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.recentName { font-size: 12px; font-weight: 550; }.recentPath { margin-top: 2px; color: var(--muted); font-size: 10px; font-weight: 400; }
-.railFooter { display: flex; align-items: center; gap: 8px; padding: 40px 10px 0; margin-top: auto; color: var(--muted); font-size: 10px; }
+.recentName { font-size: 13px; font-weight: 550; }.recentPath { margin-top: 2px; color: var(--muted); font-size: 12px; font-weight: 400; }
+.railFooter { display: flex; align-items: center; gap: 8px; padding: 40px 10px 0; margin-top: auto; color: var(--muted); font-size: 12px; }
 .railFooter .icon { width: 14px; height: 14px; }
 .overview { min-width: 0; padding: 26px clamp(24px, 4.4vw, 68px) 24px; }
-.overviewTop { display: flex; align-items: center; justify-content: space-between; gap: 15px; color: var(--muted); font-size: 12px; }
-.localBadge { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; font-size: 11px; }
+.overviewTop { display: flex; align-items: center; justify-content: space-between; gap: 15px; color: var(--muted); font-size: 13px; }
+.localBadge { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; font-size: 12.5px; }
 .localDot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .overviewContent { max-width: 1040px; margin: 0 auto; }
 .brandBanner { position: relative; isolation: isolate; padding: clamp(42px, 6.2vh, 72px) 0 44px; text-align: center; }
@@ -89,54 +89,54 @@ a { color: var(--accent); }
 .bannerMark { display: grid; place-items: center; width: 82px; height: 82px; margin: 0 auto 25px; border: 1px solid var(--line);
   border-radius: 22px; background: var(--panel); box-shadow: 0 6px 22px #14291c05; }
 .bannerMark img { width: 50px; height: 50px; }
-.eyebrow { margin: 0 0 13px; color: var(--accent); font-size: 10px; letter-spacing: .16em; font-weight: 650; }
+.eyebrow { margin: 0 0 13px; color: var(--accent); font-size: 12px; letter-spacing: .16em; font-weight: 650; }
 .brandBanner h1 { margin: 0; font-size: clamp(34px, 4.2vw, 62px); line-height: 1.2; font-weight: 600; letter-spacing: -.055em; }
 .texWord { display: inline-block; margin: 0 .04em; font-family: Georgia, "Times New Roman", serif; color: var(--accent); font-weight: 500; letter-spacing: -.13em; }
 .texE { position: relative; top: .2em; font-size: .76em; margin-left: -.05em; margin-right: -.03em; }
 .bannerSubtitle { margin: 18px 0 9px; font-size: 19px; letter-spacing: -.025em; font-weight: 450; }
 .bannerDescription { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.75; }
 .bannerDetails { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 12px; margin: 23px 0 0;
-  color: var(--muted); font-size: 10px; }
+  color: var(--muted); font-size: 12px; }
 .bannerDetails i { width: 3px; height: 3px; border-radius: 50%; background: var(--muted); opacity: .5; }
 .featureSection { padding-top: 25px; border-top: 1px solid var(--line); }
 .sectionHeading { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 7px 20px; margin-bottom: 20px; }
 .sectionHeading h2 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -.025em; }
-.sectionHeading > span { color: var(--muted); font-size: 11px; }
+.sectionHeading > span { color: var(--muted); font-size: 12.5px; }
 .featureGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .featureCard { padding: 19px 18px 20px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
 .featureIcon { display: grid; place-items: center; width: 33px; height: 33px; margin-bottom: 13px; border-radius: 8px;
   color: var(--accent); background: var(--accent-soft); }
 .featureIcon .icon { width: 19px; height: 19px; }
 .aiIcon { color: var(--ai); background: var(--ai-bg); }
-.featureCard h3 { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin: 0 0 7px; font-size: 13px; letter-spacing: -.015em; font-weight: 650; }
-.featureCard p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.75; }
-.optionalLabel { padding: 1px 4px; border-radius: 3px; background: var(--ai-bg); color: var(--ai); font-size: 9px; font-weight: 500; }
-.overviewFooter { display: flex; justify-content: space-between; gap: 12px; margin-top: 24px; color: var(--muted); font-size: 10px; }
+.featureCard h3 { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin: 0 0 7px; font-size: 14px; letter-spacing: -.015em; font-weight: 650; }
+.featureCard p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.75; }
+.optionalLabel { padding: 1px 4px; border-radius: 3px; background: var(--ai-bg); color: var(--ai); font-size: 12px; font-weight: 500; }
+.overviewFooter { display: flex; justify-content: space-between; gap: 12px; margin-top: 24px; color: var(--muted); font-size: 12px; }
 .message { padding: 11px 12px; margin: 12px 0 0; border: 1px solid var(--line); border-radius: 7px; color: var(--accent);
-  background: var(--panel); overflow-wrap: anywhere; font-size: 12px; }
+  background: var(--panel); overflow-wrap: anywhere; font-size: 13px; }
 .message.error { color: var(--error); border-color: currentColor; }
 /* Project actions open focused forms while recent projects stay easy to reach. */
 dialog { width: min(450px, calc(100% - 32px)); max-height: calc(100dvh - 48px); margin: auto; padding: 26px; overflow-y: auto;
   border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--ink); box-shadow: var(--shadow); }
 dialog::backdrop { background: #14251ccc; backdrop-filter: blur(3px); }
 .dialogHeading { display: flex; align-items: flex-start; justify-content: space-between; gap: 15px; }
-.dialogHeading .eyebrow { display: block; margin-bottom: 5px; font-size: 9px; }.dialogHeading h2 { margin: 0; font-size: 23px; letter-spacing: -.04em; }
+.dialogHeading .eyebrow { display: block; margin-bottom: 5px; font-size: 12px; }.dialogHeading h2 { margin: 0; font-size: 23px; letter-spacing: -.04em; }
 .closeDialog { width: 32px; min-height: 32px; padding: 5px; border-color: transparent; background: transparent; color: var(--muted); }
-.dialogIntro { margin: 16px 0 23px; color: var(--muted); font-size: 13px; }
+.dialogIntro { margin: 16px 0 23px; color: var(--muted); font-size: 14px; }
 .browseButton { width: 100%; }
-.fieldDivider { display: flex; align-items: center; gap: 12px; margin: 23px 0; color: var(--muted); font-size: 10px; }
+.fieldDivider { display: flex; align-items: center; gap: 12px; margin: 23px 0; color: var(--muted); font-size: 12px; }
 .fieldDivider::before, .fieldDivider::after { content: ''; flex: 1; height: 1px; background: var(--line); }
-form > label { display: block; margin: 16px 0 7px; font-size: 12px; font-weight: 550; }form > label:first-child { margin-top: 0; }
-.optionalText { margin-left: 4px; color: var(--muted); font-weight: 400; font-size: 10px; }
-.fieldHint { margin: 8px 0 0; font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
-input[type="file"] { min-height: 76px; padding: 15px 10px; border-style: dashed; font-size: 11px; }
+form > label { display: block; margin: 16px 0 7px; font-size: 13px; font-weight: 550; }form > label:first-child { margin-top: 0; }
+.optionalText { margin-left: 4px; color: var(--muted); font-weight: 400; font-size: 12px; }
+.fieldHint { margin: 8px 0 0; font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
+input[type="file"] { min-height: 76px; padding: 15px 10px; border-style: dashed; font-size: 12.5px; }
 input[type="file"]::file-selector-button { margin-right: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 5px;
   background: var(--panel); color: var(--ink); cursor: pointer; }
 .dialogActions { display: flex; justify-content: flex-end; margin-top: 24px; }.dialogActions .icon { width: 16px; height: 16px; }
 #githubDialog { width: min(620px, calc(100% - 32px)); }
 .githubAccountRow { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
-.githubAccountRow > span { min-width: 0; overflow-wrap: anywhere; font-size: 12px; font-weight: 600; }
-.githubAccountRow button { flex: none; min-height: 34px; padding: 6px 9px; gap: 6px; font-size: 11px; }
+.githubAccountRow > span { min-width: 0; overflow-wrap: anywhere; font-size: 13px; font-weight: 600; }
+.githubAccountRow button { flex: none; min-height: 34px; padding: 6px 9px; gap: 6px; font-size: 12.5px; }
 .githubAccountRow .icon { width: 14px; height: 14px; }
 .repoSearch { position: relative; display: block; }
 .repoSearch > .icon { position: absolute; top: 13px; left: 12px; width: 18px; height: 18px; color: var(--muted); }
@@ -149,17 +149,17 @@ input[type="file"]::file-selector-button { margin-right: 10px; padding: 8px 10px
 .githubRepo + .githubRepo { border-top: 1px solid var(--line); }
 .githubRepo > .icon { color: var(--muted); width: 18px; height: 18px; }
 .repoInfo { flex: 1; min-width: 0; }
-.repoName { margin: 0; font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+.repoName { margin: 0; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
 .repoDescription { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-  margin: 4px 0 0; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+  margin: 4px 0 0; color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
 .repoBadges { display: flex; gap: 5px; margin-top: 7px; }
-.repoBadge { padding: 1px 6px; border: 1px solid var(--line); border-radius: 10px; color: var(--muted); font-size: 9px; }
+.repoBadge { padding: 1px 6px; border: 1px solid var(--line); border-radius: 10px; color: var(--muted); font-size: 12px; }
 .repoPrivate { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
-.repoClone { flex: none; min-height: 34px; padding: 7px 10px; font-size: 11px; color: var(--accent); }
+.repoClone { flex: none; min-height: 34px; padding: 7px 10px; font-size: 12.5px; color: var(--accent); }
 .repoEmpty { margin: 0; padding: 28px 18px; border: 1px dashed var(--line); border-radius: 8px; text-align: center;
-  color: var(--muted); font-size: 12px; }
+  color: var(--muted); font-size: 13px; }
 .githubUrlOption { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 16px; }
-.githubUrlOption summary { cursor: pointer; color: var(--accent); font-size: 12px; font-weight: 550; }
+.githubUrlOption summary { cursor: pointer; color: var(--accent); font-size: 13px; font-weight: 550; }
 .githubUrlOption form { margin-top: 16px; }.githubUrlOption .dialogActions { margin-top: 14px; }
 @media (max-width: 1200px) {
   .workspace { grid-template-columns: 270px minmax(0, 1fr); }
@@ -182,9 +182,9 @@ input[type="file"]::file-selector-button { margin-right: 10px; padding: 8px 10px
   .featureCard { padding: 17px 15px; }
 }
 @media (max-width: 400px) {
-  .overviewTop { font-size: 11px; }.localBadge { font-size: 10px; }
-  .featureGrid { grid-template-columns: 1fr; }.bannerDescription { font-size: 12px; }
-  .bannerDetails { gap: 9px; font-size: 9px; }.overviewFooter { font-size: 9px; }
+  .overviewTop { font-size: 12.5px; }.localBadge { font-size: 12px; }
+  .featureGrid { grid-template-columns: 1fr; }.bannerDescription { font-size: 13px; }
+  .bannerDetails { gap: 9px; font-size: 12px; }.overviewFooter { font-size: 12px; }
   dialog { padding: 21px; }
   .githubRepo { gap: 8px; padding: 12px 10px; }.githubRepo > .icon { display: none; }
 }

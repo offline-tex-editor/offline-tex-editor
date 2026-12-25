@@ -133,6 +133,12 @@ stays in place, the PDF is not downloaded again, and no page in view goes blank.
 while the editor has the focus. Find, a recompile during a zoom, another view mode and a reload keep working. It
 requires Playwright, Chromium and `pdflatex`; set `ZOOM_TEST_PORT` to change its test port (9023 by default).
 
+`node tests/toolbar.browser.cjs` checks the toolbars (one row of buttons from 1920 down to 800 pixels, none covered),
+the side bar's icons and their names, the settings menu scrolling on a low window, both text sizes applied at once and
+kept, the file list's order, every icon being in the sprite, the contrast of the source colors in the light and dark
+look, and the log bar from the keyboard with its counts. It requires Playwright, Chromium and `latexmk`; set
+`TOOLBAR_TEST_PORT` to change its test port (9027 by default).
+
 The Python tests start the real server on a free port against temporary projects; `tests/test_webdav.py` also runs
 a small WebDAV server of its own. Tests that need `git`, `latexmk`/`synctex`, `xelatex`, `biber`, `texcount` or
 `latexdiff` are skipped when those are missing; CI installs them all.

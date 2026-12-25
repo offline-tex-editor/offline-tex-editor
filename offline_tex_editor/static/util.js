@@ -66,18 +66,20 @@ export function debounce(fn, ms) {
 export const dirOf = p => p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '';
 export const baseName = p => p.slice(p.lastIndexOf('/') + 1);
 
-// A button that asks for a second click before doing something destructive (instead of a blocking dialog).
+// A button that asks for a second click before doing something destructive (instead of a blocking dialog). What it
+// showed, text or an icon, comes back if there is none.
+const shown = new WeakMap();
 export function cancelConfirm(button) {
   if (!button.dataset.armed) return;
   clearTimeout(Number(button.dataset.armed));
   delete button.dataset.armed;
-  button.textContent = button.dataset.label;
+  button.replaceChildren(...shown.get(button));
   button.classList.remove('danger');
 }
 
 export function confirmClick(button, question, action, ms = 4000) {
   if (button.dataset.armed) { cancelConfirm(button); action(); return; }
-  button.dataset.label = button.textContent;
+  shown.set(button, [...button.childNodes]);
   button.textContent = question; button.classList.add('danger');
   button.dataset.armed = String(setTimeout(() => cancelConfirm(button), ms));
 }

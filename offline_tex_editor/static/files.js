@@ -7,7 +7,8 @@ import { figureFolder, pastedName, texSafeName, includeGraphics } from './paths.
 import { tableShape, tableRows, tabular, usesBooktabs } from './table.js';
 
 const IMAGE = /\.(png|jpe?g|gif|svg|webp|bmp)$/i;
-const fileIcon = p => icon(IMAGE.test(p) ? 'image' : /\.bib$/i.test(p) ? 'bib' : /\.(tex|ltx|sty|cls)$/i.test(p) ? 'tex' : 'file');
+const fileType = p => IMAGE.test(p) ? 'image' : /\.pdf$/i.test(p) ? 'pdf' : /\.bib$/i.test(p) ? 'bib' : /\.(tex|ltx|sty|cls)$/i.test(p) ? 'tex' : 'file';
+const fileIcon = p => icon(fileType(p), 't-' + fileType(p));   // the class gives each type its color
 let selected = new Set(), anchor = null;   // selected files and folders; anchor: where a Shift+click range starts
 let selectionCurrent = null, deleteConfirmation = null;
 // The folder that Add files, New file and New folder work in (see folders.js): set by a plain click on a row, never
@@ -56,18 +57,18 @@ export function renderFiles() {
   const walk = (n, path, depth) => {
     const files = n.files.filter(f => !q || f.path.toLowerCase().includes(q))
       .sort((a, b) => (a.path === project.main ? -1 : b.path === project.main ? 1 : 0) || a.asset - b.asset || a.path.localeCompare(b.path));
-    files.forEach(f => fileRow(f, depth));
     for (const name of [...n.dirs.keys()].sort((a, b) => a.localeCompare(b))) {
       const d = path ? `${path}/${name}` : name, child = n.dirs.get(name);
       if (q && !hasMatch(child, q)) continue;
       const open = q || !collapsed.has(d);
       const head = el('div', { className: 'dir toggle' + (open ? ' open' : '') + sel(d) + (clicked?.dir && clicked.path === d ? ' cur' : ''), title: d, dataset: { dir: d }, onclick: e => pick(e, d, () => {
         const s = new Set(store.get(pkey('collapsed'), [])); s.has(d) ? s.delete(d) : s.add(d); store.set(pkey('collapsed'), [...s]); renderFiles();
-      }) }, icon('chevron', 'chev'), icon('folder', 'fold'), el('span', { className: 'nm' }, name), actions(d, true));
+      }) }, icon('chevron', 'chev'), icon(open ? 'folder-open' : 'folder', 'fold'), el('span', { className: 'nm' }, name), actions(d, true));
       head.style.paddingLeft = (6 + depth * 14) + 'px';
       rows.push(head);
       if (open) walk(child, d, depth + 1);
     }
+    files.forEach(f => fileRow(f, depth));   // folders first, then the files, with the main document on top of them
   };
   walk(tree(), '', 0);
   box.replaceChildren(...rows);

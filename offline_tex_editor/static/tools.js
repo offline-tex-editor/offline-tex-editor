@@ -1,5 +1,5 @@
 // The ⚙ popover: main document, engine, compile only one chapter, draft mode, spell and grammar check, shell escape,
-// word count, shortcuts.
+// word count, shortcuts. Its text sizes and themes are in appearance.js.
 import { $, el, app, state, project, api, post, setStatus, store } from './util.js';
 import { onQuit, quitEditor, stillRunning } from './quit.js';
 import { texSetup } from './setup.js';
@@ -101,6 +101,7 @@ export function openTools() {
   const t = $('tools'), r = $('toolsBtn').getBoundingClientRect();
   t.hidden = false;
   t.style.top = (r.bottom + 6) + 'px';
+  t.style.maxHeight = `calc(100vh - ${Math.round(r.bottom) + 14}px)`;   // the rest scrolls
   t.style.left = Math.max(8, Math.min(innerWidth - t.offsetWidth - 8, r.right - t.offsetWidth)) + 'px';
   $('toolsBtn').setAttribute('aria-expanded', 'true');
   refreshSettings();

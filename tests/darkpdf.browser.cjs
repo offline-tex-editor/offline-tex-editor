@@ -92,9 +92,16 @@ const { chromium } = require('playwright');
     assert.match(await filter(), /invert/);
     assert.equal(await page.locator('#pdfDarkChk').isChecked(), true);
 
+    // The theme pickers are in the settings menu, which covers part of the PDF's buttons while it is open.
+    const choose = async (select, theme) => {
+      await page.locator('#toolsBtn').click();
+      await page.locator(select).selectOption(theme);
+      await page.keyboard.press('Escape');
+    };
     // Every bundled palette applies independently to the editor and PDF.
     const themes = await page.evaluate(async () => (await import('/static/themes.js')).themes);
     assert.equal(themes.length, 45);
+    await page.locator('#toolsBtn').click();
     for (const theme of themes) {
       await page.locator('#themeSelect').selectOption(theme.id);
       assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), theme.id);
@@ -103,20 +110,21 @@ const { chromium } = require('playwright');
       assert.match(await filter(), /pdfPalette/);
       assert.equal(await page.locator('#pdf').evaluate(p => p.style.getPropertyValue('--pdf-paper')), theme.colors[1]);
     }
+    await page.keyboard.press('Escape');
     // System responds to OS changes, and Light clears the previous palette.
-    await page.locator('#themeSelect').selectOption('system');
+    await choose('#themeSelect', 'system');
     await page.emulateMedia({ colorScheme: 'light' });
     assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), 'light');
-    await page.locator('#pdfThemeSelect').selectOption('editor');
+    await choose('#pdfThemeSelect', 'editor');
     await page.emulateMedia({ colorScheme: 'dark' });
     await wait(() => document.querySelector('#pdf').style.getPropertyValue('--pdf-paper') === '#1b1f26');
     assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), 'dark');
-    await page.locator('#themeSelect').selectOption('light');
+    await choose('#themeSelect', 'light');
     assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), 'light');
     assert.equal(await page.locator('#pdfThemeSelect').inputValue(), 'editor');
-    await page.locator('#themeSelect').selectOption('catppuccin-mocha');
-    await page.locator('#pdfThemeSelect').selectOption('editor');
-    await page.locator('#themeSelect').selectOption('nord');
+    await choose('#themeSelect', 'catppuccin-mocha');
+    await choose('#pdfThemeSelect', 'editor');
+    await choose('#themeSelect', 'nord');
     assert.equal(await page.locator('#pdf').evaluate(p => p.style.getPropertyValue('--pdf-paper')), '#3b4252');
     await page.locator('#themeBtn').click();
     assert.equal(await page.locator('#themeSelect').inputValue(), 'light');
@@ -132,8 +140,8 @@ const { chromium } = require('playwright');
     assert.match(await filter(), /pdfPalette/);
 
     // Beige is light mode even under a dark OS preference, and survives toggles/reloads.
-    await page.locator('#themeSelect').selectOption('warm-linen');
-    await page.locator('#pdfThemeSelect').selectOption('editor');
+    await choose('#themeSelect', 'warm-linen');
+    await choose('#pdfThemeSelect', 'editor');
     assert.equal(await page.locator('#pdf').evaluate(p => p.style.getPropertyValue('--pdf-paper')), '#f7f4ed');
     assert.equal(await page.locator('#pdfDarkChk').isChecked(), false);
     await page.locator('#pdfDarkBtn').click();
@@ -145,11 +153,11 @@ const { chromium } = require('playwright');
     assert.equal(await page.locator('#themeSelect').inputValue(), 'nord');
     await page.locator('#themeBtn').click();
     assert.equal(await page.locator('#themeSelect').inputValue(), 'warm-linen');
-    await page.locator('#pdfThemeSelect').selectOption('parchment');
+    await choose('#pdfThemeSelect', 'parchment');
     await page.reload(); await rendered();
     assert.equal(await page.locator('#pdfThemeSelect').inputValue(), 'parchment');
     assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), 'light');
-    await page.locator('#pdfThemeSelect').selectOption('light');
+    await choose('#pdfThemeSelect', 'light');
     assert.equal(await filter(), 'none');
     assert.equal(await page.locator('#pdfDarkBtn').getAttribute('aria-pressed'), 'false');
     await page.reload(); await rendered();

@@ -7,6 +7,6 @@ body.stopped > :not(.stoppedPage) { display: none !important; }
 .stoppedPage p { margin: 4px 0; color: var(--muted); max-width: 640px; }
 .stoppedPage button { margin-top: 12px; }
 .topRight { display: inline-flex; align-items: center; gap: 12px; }
-button.quitButton { min-height: 0; gap: 0; font: inherit; font-size: 11px; color: var(--muted); background: transparent; border: 1px solid var(--line);
+button.quitButton { min-height: 0; gap: 0; font: inherit; font-size: 12.5px; color: var(--muted); background: transparent; border: 1px solid var(--line);
   border-radius: 999px; padding: 3px 12px; cursor: pointer; }
 button.quitButton:hover:not(:disabled) { background: transparent; color: var(--ink); border-color: var(--muted); }
