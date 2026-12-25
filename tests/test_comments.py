@@ -12,6 +12,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -64,6 +65,19 @@ class Comments(ServerCase):
         self.assertEqual((code, t5['anchor']), (200, moved))
         listed = self.get('/api/comments')[1]
         self.assertEqual((listed['root'], listed['threads']), (str(self.root), [t5]))
+
+    def test_events_in_one_millisecond_keep_their_order(self):
+        # Force the random parts of the file names to sort in reverse, even across a second boundary.
+        when = comments.now().replace(microsecond=999000)
+        with patch.object(comments, 'now', return_value=when), \
+                patch.object(comments.secrets, 'token_hex', side_effect=['12345678', 'ffff', 'eeee', 'dddd', 'cccc']):
+            t = self.new('First')
+            self.post('/api/comments/reply', {'thread': t['id'], 'text': 'Reply', 'author': 'Ada'})
+            for resolved in (True, False):
+                self.post('/api/comments/status', {'thread': t['id'], 'resolved': resolved, 'author': 'Ada'})
+        got = self.get('/api/comments')[1]['threads'][0]
+        self.assertEqual([c['text'] for c in got['comments']], ['First', 'Reply'])
+        self.assertFalse(got['resolved'])
 
     def test_a_teammates_comments_arrive_as_files(self):
         t = self.new()

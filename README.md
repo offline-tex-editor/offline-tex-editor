@@ -255,6 +255,8 @@ TeX installation, so reports are welcome.
   too; downloaded PDFs are unchanged
 - Find in the PDF (Ctrl/Cmd+F when the editor is not focused): finds words split by ligatures, line breaks and
   hyphenation. PDF text can be selected and copied
+- Click a reference, a citation, a line of the table of contents or a web address in the PDF to go there. The links
+  come from the `hyperref` package, so load it in your document
 - SyncTeX: double-click the PDF to jump to the source, or press Ctrl/Cmd+J to find the cursor in the PDF
 
 **History**

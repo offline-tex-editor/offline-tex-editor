@@ -406,6 +406,10 @@ kbd { font: 11px ui-monospace, monospace; border: 1px solid var(--line); border-
 .textLayer br::selection { background: transparent; }
 .textLayer span.hl { position: static; background: rgba(255, 196, 0, .45); border-radius: 2px; }
 .textLayer span.hl.cur { background: rgba(255, 110, 0, .65); }
+/* the PDF's links: found under the pointer by pdfview.js, so that they are not in the way of selecting text */
+.pdfLinks a { position: absolute; z-index: 3; pointer-events: none; border-radius: 2px; }
+.pdfLinks a:focus-visible { outline: 2px solid var(--info); outline-offset: 1px; }
+#pdf.onLink, #pdf.onLink .textLayer :is(span, br) { cursor: pointer; }
 
 /* log */
 footer { background: var(--panel); border-top: 1px solid var(--line); max-height: 36vh; display: flex; flex-direction: column; }

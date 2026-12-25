@@ -37,7 +37,7 @@ function newView(doc, pages, width, zoomLevel) {
   const els = pages.map((_, i) => el('div', { className: 'page', dataset: { page: i + 1 } }));
   const scales = base.map(b => (width - 28) / b.width * zoomLevel);
   const v = { doc, pages, base, els, scales, width, zoom: zoomLevel, at: [], drawn: new Map(), gen: [], busy: false, tasks: [], current: -1,
-              layers: new Map(), placeholders: new Set(), text: new Map(),
+              layers: new Map(), placeholders: new Set(), text: new Map(), links: new Map(),
               textReady: [], textDivs: [], painted: [] };
   v.draw = i => {
     if (!v.drawn.has(i)) {
@@ -109,6 +109,7 @@ async function addText(v, i, drawing) {
   v.els[i].querySelector('canvas').after(tl);
   v.textDivs[i] = layer.textDivs;   // textDivs[k] is the span for t.content.items[k]
   paintFind(v, i);
+  await addLinks(v, i, drawing);
 }
 // Add the missing text layers of drawn pages, nearest to the view first, one per turn, once scrolling has paused.
 function textSoon(v) {
@@ -184,6 +185,7 @@ function relayout() {
   if ($('pdfPane').hidden || wrap.clientWidth <= 28) return;   // shown again: refitNow
   const v = newView(old.doc, old.pages, wrap.clientWidth, zoom);
   v.text = old.text; v.textReady = old.textReady;   // the same text, so Find's matches stay right too
+  v.links = old.links;
   show(v, spotAt(old, wrap.clientWidth / 2, 0));
   if (find.view === old) find.view = v;
   // A search, or a jump to a match, that had not finished on the old view goes on in this one.
@@ -467,7 +469,7 @@ function pageFailed(v, i, e) {
 function freePage(v, i) {
   v.drawn.delete(i); v.layers.delete(i); v.placeholders.delete(i); v.gen[i] = (v.gen[i] || 0) + 1;
   v.tasks[i]?.cancel();
-  v.els[i].querySelectorAll('canvas, .textLayer, .pageError').forEach(e => e.remove());
+  v.els[i].querySelectorAll('canvas, .textLayer, .pdfLinks, .pageError').forEach(e => e.remove());
   v.textDivs[i] = undefined; v.painted[i] = [];
 }
 $('pageNum').addEventListener('keydown', async ev => {
@@ -486,6 +488,7 @@ $('pageNum').addEventListener('blur', updatePageNum);
 // ---------- SyncTeX: PDF -> source (double-click), source -> PDF (button / Ctrl+J) ----------
 $('pdf').addEventListener('dblclick', async ev => {
   const div = ev.target.closest('.page'); if (!div || !view) return;
+  if (followedLink) return;   // the first click of this double-click already followed a link
   window.getSelection().removeAllRanges();   // the double-click also selected a word in the text layer
   const i = +div.dataset.page, rect = div.getBoundingClientRect(), s = view.scales[i - 1];
   const x = (ev.clientX - rect.left) / s, y = (ev.clientY - rect.top) / s;
@@ -501,12 +504,80 @@ export async function syncToPdf() {
   const r = await api(`/api/synctex/view?path=${encodeURIComponent(state.current)}&line=${line}`);
   if (!r.ok) return setStatus(r.error || 'no PDF location (compile first?)', 'err');
   const div = view.els[r.page - 1]; if (!div) return;
-  const y = r.y * view.scales[r.page - 1];
-  $('pdfWrap').scrollTop = div.offsetTop + y - $('pdfWrap').clientHeight / 3;
-  const m = el('div', { className: 'mark' }); m.style.top = (y - 14) + 'px'; div.appendChild(m);
-  setTimeout(() => { m.style.opacity = 0; }, 900); setTimeout(() => m.remove(), 2200);
+  showLine(div, r.y * view.scales[r.page - 1] - 14);
 }
 $('syncBtn').onclick = syncToPdf;
+// Scroll to a line of a page, a third down the pane, and mark it for a moment. top: how far down the page it starts.
+function showLine(div, top) {
+  $('pdfWrap').scrollTop = div.offsetTop + top + 14 - $('pdfWrap').clientHeight / 3;
+  const m = el('div', { className: 'mark' }); m.style.top = top + 'px'; div.appendChild(m);
+  setTimeout(() => { m.style.opacity = 0; }, 900); setTimeout(() => m.remove(), 2200);
+}
+
+// ---------- links: \ref, \cite, the table of contents, footnotes, \url (written by hyperref) ----------
+// The link elements on a page take no mouse events, since they would be in the way of selecting text that starts or
+// ends at a citation (to comment on it, say). They are there for the keyboard and screen readers; for the mouse, the
+// link at the pointer is looked up.
+let followedLink = false;
+function pageLinks(v, i) {
+  if (!v.links.has(i)) v.links.set(i, v.pages[i].getAnnotations().then(all =>
+    all.filter(a => a.subtype === 'Link' && (a.url || a.dest))));   // url: only http(s), mailto and the like
+  return v.links.get(i);
+}
+async function addLinks(v, i, drawing) {
+  const links = await pageLinks(v, i);
+  if (!links.length || v.drawn.get(i) !== drawing) return;
+  const vp = v.pages[i].getViewport({ scale: 1 }), layer = el('div', { className: 'pdfLinks' });
+  for (const link of links) {
+    const [x1, y1, x2, y2] = vp.convertToViewportRectangle(link.rect);
+    const a = link.url ? el('a', { href: link.url, target: '_blank', rel: 'noopener noreferrer', title: `Open ${link.url}` })
+      : el('a', { href: '#', title: 'Go to this place in the PDF', onclick: e => { e.preventDefault(); goToDest(link.dest); } });
+    a.setAttribute('aria-label', a.title);
+    // in shares of the page, so that they are right at any zoom
+    Object.assign(a.style, { left: Math.min(x1, x2) / vp.width * 100 + '%', top: Math.min(y1, y2) / vp.height * 100 + '%',
+                             width: Math.abs(x2 - x1) / vp.width * 100 + '%', height: Math.abs(y2 - y1) / vp.height * 100 + '%' });
+    layer.append(a);
+  }
+  v.els[i].append(layer);
+}
+async function goToDest(dest) {
+  try {
+    const doc = view.doc, to = typeof dest === 'string' ? await doc.getDestination(dest) : dest;
+    if (!to) return setStatus('this link leads nowhere in the PDF', 'err');
+    const i = Number.isInteger(to[0]) ? to[0] : await doc.getPageIndex(to[0]);
+    if (view?.doc !== doc) return;   // another PDF arrived during the lookup
+    const div = view.els[i]; if (!div) return;
+    // [page, how, …]: a place on the page, or (with no height given) the page itself
+    const at = { XYZ: [to[2], to[3]], FitH: [null, to[2]], FitBH: [null, to[2]], FitR: [to[2], to[5]] }[to[1]?.name] || [];
+    if (!Number.isFinite(at[1])) { $('pdfWrap').scrollTop = div.offsetTop - GAP; return; }
+    const [x, y] = view.pages[i].getViewport({ scale: view.scales[i] }).convertToViewportPoint(at[0] || 0, at[1]);
+    showLine(div, Math.max(0, y));
+    const wrap = $('pdfWrap'), left = div.offsetLeft + x;   // zoomed in: across to it too
+    if (left < wrap.scrollLeft || left > wrap.scrollLeft + wrap.clientWidth * .7) wrap.scrollLeft = left - 3 * GAP;
+  } catch { setStatus('the PDF has just changed: click the link again', 'err'); }
+}
+function linkAt(ev) {
+  const page = ev.target.closest('.page'); if (!page || ev.target.closest('button')) return null;
+  return [...page.querySelectorAll('.pdfLinks a')].find(a => {
+    const r = a.getBoundingClientRect();
+    return ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top && ev.clientY <= r.bottom;
+  }) || null;
+}
+const paneTitle = $('pdfWrap').title;
+function hover(a) {
+  $('pdf').classList.toggle('onLink', !!a);
+  const title = a ? a.title : paneTitle;
+  if ($('pdfWrap').title !== title) $('pdfWrap').title = title;
+}
+$('pdf').addEventListener('mousemove', ev => hover(ev.buttons ? null : linkAt(ev)));
+$('pdf').addEventListener('mouseleave', () => hover(null));
+$('pdf').addEventListener('click', ev => {
+  if (ev.target.closest('.pdfLinks')) return;   // the link itself, clicked below or with the keyboard
+  if (ev.detail > 1) return;   // keep the first click's decision until dblclick
+  const a = window.getSelection().isCollapsed && linkAt(ev);
+  followedLink = !!a;
+  if (a) a.click();
+});
 
 // ---------- splitters ----------
 (() => {

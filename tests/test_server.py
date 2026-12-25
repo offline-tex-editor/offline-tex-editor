@@ -537,7 +537,9 @@ class FileApi(ServerCase):
         self.assertEqual(f['root'], str(self.root))
         other = self.root.parent / 'other'
         shutil.copytree(self.root, other)
-        with patch.object(server, 'NO_INITIAL_COMPILE', True), patch.object(server, 'remember_project'):
+        # Run the history scan inline so it cannot still be writing when tearDown removes the project.
+        with patch.object(server, 'NO_INITIAL_COMPILE', True), patch.object(server, 'remember_project'), \
+                patch.object(server, 'scan_soon', lambda: server.record(None, 'outside')):
             server.activate_project(other)
         for force in (False, True):
             code, error, _ = self.post('/api/file', dict(f, content='wrong project', force=force))

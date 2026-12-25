@@ -13,7 +13,7 @@ import json
 import os
 import re
 import secrets
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from . import project
 
@@ -97,8 +97,16 @@ def add(root, thread, kind, author, safe, **fields):
     """Add a comment, a reply or a change of state to a thread. Returns the new file's id."""
     d = thread_dir(root, thread, safe)
     when = now()
+    # The random suffix must not put a reply before its comment, or a reopen before its resolve.
+    # Take the first free millisecond, ignoring unrelated future dates from a teammate's clock.
+    used = {p.stem.partition('-')[0] for p in d.glob('*.json') if EVENT.fullmatch(p.stem)}
+    while True:
+        stamp = f'{when:%Y%m%dT%H%M%S}{when.microsecond // 1000:03d}Z'
+        if stamp not in used:
+            break
+        when += timedelta(milliseconds=1)
     for _ in range(20):
-        event = f'{when:%Y%m%dT%H%M%S}{when.microsecond // 1000:03d}Z-{secrets.token_hex(2)}'
+        event = f'{stamp}-{secrets.token_hex(2)}'
         try:
             write_once(d / f'{event}.json', {'type': kind, 'author': author,
                                              'time': when.isoformat(timespec='seconds'), **fields})
