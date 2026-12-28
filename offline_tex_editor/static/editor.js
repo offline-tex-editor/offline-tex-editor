@@ -1,6 +1,7 @@
 // The source editor: CodeMirror, open documents and their tabs, saving, error and conflict marks, spell check.
-import { $, el, app, state, store, pkey, api, post, setStatus, baseName, icon, debounce } from './util.js';
+import { $, el, app, state, project, store, pkey, api, post, setStatus, baseName, icon, debounce } from './util.js';
 import { toggleWrap } from './wrap.js';
+import { pageTitle } from './title.js';
 
 const TEX = /\.(tex|sty|cls|bib|bst|tikz|bbx|cbx|lbx|dtx|ins|ltx|cfg|def|clo)$/;
 export const modeFor = p => p.endsWith('.py') ? 'python' : p.endsWith('.md') ? 'markdown' : TEX.test(p) ? 'stex' : 'text/plain';
@@ -76,7 +77,7 @@ const saveTabs = () => store.set(pkey('tabs'), tabs);
 export function refreshDirty() {
   document.querySelectorAll('#files .f[data-path]').forEach(e => e.classList.toggle('mod', isDirty(e.dataset.path)));
   document.querySelectorAll('#tabs .tab').forEach(e => e.classList.toggle('mod', isDirty(e.dataset.path)));
-  document.title = (anyDirty() ? '● ' : '') + 'Offline TeX Editor';
+  document.title = pageTitle(project.root, anyDirty());
 }
 cm.on('change', debounce(refreshDirty, 120));
 

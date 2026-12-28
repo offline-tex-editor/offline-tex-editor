@@ -26,6 +26,7 @@ export async function loadFiles() {
   clicked = stillListed(clicked, [...project.files, ...project.assets], project.dirs);
   $('mainDoc').textContent = project.main;
   renderFiles();
+  app.refreshDirty();
 }
 
 function tree() {
