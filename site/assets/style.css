@@ -57,7 +57,7 @@ h2 + h3 { margin-top: 1rem; }
                 border: 1px solid var(--line); border-radius: 4px; white-space: nowrap; overflow-x: auto; }
 
 code { font-family: var(--mono); font-size: .9em; }
-:not(pre) > code { background: var(--code-bg); padding: .06em .3em; border-radius: 3px; }
+:not(pre) > code { background: var(--code-bg); padding: .06em .3em; border-radius: 3px; overflow-wrap: anywhere; }
 pre { position: relative; background: var(--code-bg); border: 1px solid var(--line); border-radius: 4px;
       padding: .85em 4.5em .85em 1em; overflow-x: auto; line-height: 1.5; margin: 0 0 1.2em; }
 pre code { font-size: .92rem; }

@@ -11,17 +11,21 @@ cloud AI harness. Local AI models can run offline too.
 
 ## Highlights
 
-- **Start from a welcome screen** (new in 0.5.0). Open a folder or a ZIP, pick one of your GitHub repositories to
+- **Review a paper together** (new in 0.6.0). Select text in the source or the PDF to start a discussion. Turn on
+  **Suggest changes** to mark edits in the source and the compiled PDF, then accept or reject them as you read
+- **Go back to an earlier draft** (new in 0.6.0). Compare two versions, see who changed each passage, and restore
+  a file or a whole draft. The editor keeps a local history even if you don't use Git
+- **Start from a welcome screen.** Open a folder or a ZIP, pick one of your GitHub repositories to
   clone, or start a new paper from an ACM, IEEE, Springer LNCS or Elsevier template, or Beamer slides. Recent
   projects are one click away. See [Run](#run)
-- **Themes for the editor and the PDF** (new in 0.5.0). 37 dark palettes, such as Catppuccin, Tokyo Night, Dracula
-  and Nord, and eight warm light ones. PDF pages can follow the editor's colors; downloaded PDFs are not changed
-- **See the math as you write** (new in 0.5.0). A preview of the formula at the cursor, with your own macros. Paste
+- **Themes for the editor and the PDF.** Choose from 37 dark palettes, including Catppuccin, Tokyo Night, Dracula
+  and Nord, and eight warm light ones. PDF pages can follow the editor's colors without changing the downloaded PDF
+- **See the math as you write.** Preview the formula at the cursor, with your own macros. Paste
   cells from a spreadsheet and they go in as a LaTeX table
-- **Check before you submit** (new in 0.5.0). Find undefined references, overfull lines, leftover TODOs, the page
+- **Check before you submit.** Find undefined references, overfull lines, leftover TODOs, the page
   count against your limit, and what could reveal the authors in a double-blind review. Then download the PDF, the
   sources, or a submission .zip with the `.bbl` for arXiv or a journal
-- **A marked-up PDF of your revisions** (new in 0.5.0). Pick a commit in the Git panel, such as the version you
+- **A marked-up PDF of your revisions.** Pick a commit in the Git panel, such as the version you
   submitted, and get a PDF with every change since then marked up by `latexdiff`
 - **AI assistance, when you ask for it.** Connect a local model, Claude Code, Codex, or another installed harness to
   rewrite selected text, explain LaTeX, or suggest fixes for compile errors. Review suggestions before applying them;
@@ -157,6 +161,7 @@ TeX installation, so reports are welcome.
 - A welcome screen to open a folder in place, import a ZIP, clone one of your GitHub repositories (listed through
   the GitHub CLI, private and organization ones too) or any repository by its address, or start a new project from
   a template: article, ACM, IEEE, Springer LNCS, Elsevier or Beamer. It remembers your recent projects
+- The browser tab shows the project folder's name, with a ● in front when you have unsaved edits
 
 **Writing**
 - LaTeX editor with tabs for open files, syntax highlighting, bracket matching, go to line, and comment toggling
@@ -248,6 +253,7 @@ TeX installation, so reports are welcome.
 **The PDF**
 - [Split and Separate views](#view-options): keep the editor and PDF side by side, or switch between
   Editor and PDF tabs without losing unsaved edits or scroll positions
+- The preview draws only the pages near the one you're reading. Find still searches the whole document
 - Preview that keeps its scroll position and zoom across recompiles; page navigation
 - Zoom the PDF, not the whole page: pinch on a touchpad or touch screen, or Ctrl/Cmd+scroll, with the pointer on the
   PDF; the spot under the pointer stays in place. − and + above the PDF step from 25% to 400%, and the percentage
@@ -373,6 +379,24 @@ TeX installation, so reports are welcome.
   suggestion accepted, write `\usepackage[final]{changes}`; the suggestions stay in the source
 
 ## What's new
+
+### 0.6.0 (2026-12-29)
+
+- **Review comments** let you discuss text selected in the source or the PDF. Reply to comments and resolve
+  threads in the Review panel. Share them with co-authors through Git or WebDAV.
+- Turn on **Suggest changes** to track edits in `.tex` files with the LaTeX `changes` package. See additions,
+  deletions and replacements in the PDF and accept or reject them in the editor.
+- **Local history** keeps earlier versions of your text files in `.editor-history/`. Compare drafts, label a
+  submission or recover a deleted file. Start with `--no-history` to turn off recording.
+- **PDF preview** draws nearby pages on demand. Pinch to zoom, use the keyboard or Ctrl/Cmd+scroll, and follow
+  references, citations and web links created by `hyperref`.
+- **[Start the editor from a shortcut](#start-it-like-any-other-app)** and use **Quit** to save across tabs and
+  stop the editor. The start page helps you install TeX. Settings now include grammar checking and a per-project
+  switch for shell escape.
+- **[AI agents (MCP)](#ai-agents-mcp)** can work on the open project through `offline-tex-editor --mcp`.
+  Add `--no-source-edits` to let an agent read, comment and compile without editing source files.
+- Adjust the text size of the source and the menus separately. Toolbars fit on one row, folders appear first in
+  the file list, and browser tabs show the project folder's name.
 
 ### 0.5.0 (2026-12-10)
 
